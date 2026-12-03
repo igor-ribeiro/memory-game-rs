@@ -46,6 +46,14 @@ self.addEventListener("message", async (e) => {
       type: "image/jpeg",
     });
 
+    await db.sprites.upsert(data.themeId, {
+      blob,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      height: c.height,
+      width: c.width,
+    });
+
     self.postMessage(
       generateSpriteResponse.parse({
         type: "generate-sprite/response",

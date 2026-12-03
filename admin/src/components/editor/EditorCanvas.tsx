@@ -212,7 +212,7 @@ function CanvasControls({
         scale: crop.scale,
         createdAt: new Date(),
         updatedAt: new Date(),
-        blob: new Blob([], { type: "image/jpeg" }),
+        blob: crop.blob,
       })
       .then((id) => {
         navigate(`/${crop.themeId}/${id}`);
