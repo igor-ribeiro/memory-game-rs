@@ -1,8 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { NavLink, useParams } from "react-router";
 import { cn } from "tailwind-variants";
-import { CropEntity } from "../../db";
-import { CropEntityWithImage } from "../../domain/crop";
+import { CropEntityWithFiles } from "../../domain/crop";
 import { Button } from "../Button";
 import { UploadFiles } from "./UploadFiles";
 
@@ -11,7 +10,7 @@ export function ImagesPanel({
   crops,
 }: {
   themeId: number;
-  crops: CropEntityWithImage[];
+  crops: CropEntityWithFiles[];
 }) {
   return (
     <div className="space-y-4 p-4">
@@ -35,11 +34,12 @@ export function ImagesPanel({
   );
 }
 
-function ImageCard({ crop }: { crop: CropEntity }) {
+function ImageCard({ crop }: { crop: CropEntityWithFiles }) {
   const { themeId } = useParams();
   const url = useMemo(
-    () => (crop.blob ? window.URL.createObjectURL(crop.blob) : ""),
-    [crop.blob],
+    () =>
+      crop.fileCrop.blob ? window.URL.createObjectURL(crop.fileCrop.blob) : "",
+    [crop.fileCrop.blob],
   );
 
   useEffect(() => {

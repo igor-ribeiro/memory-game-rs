@@ -1,12 +1,8 @@
 import { UpdateSpec } from "dexie";
 import { SPRITE_SIZE } from "../../config";
-import { CropEntity, db, ImageEntity } from "../../db";
+import { CropEntity, db, FileEntity } from "../../db";
 import { invariant } from "../../utils";
-import {
-  generateCropFromImage,
-  generateCropRequest,
-  generateThemeCropsRequest,
-} from "./message";
+import { generateCropFromImage, generateThemeCropsRequest } from "./message";
 
 const c = new OffscreenCanvas(SPRITE_SIZE, SPRITE_SIZE);
 const ctx = c.getContext("2d");
@@ -43,40 +39,40 @@ self.addEventListener("message", async (e) => {
     const theme = await db.themes.get(data.themeId);
     invariant(theme, "THEME_NOT_FOUND");
 
-    const [images, crops] = await Promise.all([
-      db.images
-        .where("themeId")
-        .equals(data.themeId)
-        .filter((i) => i.blob.size > 0)
-        .toArray(),
-      db.crops.where("themeId").equals(data.themeId).toArray(),
-    ]);
+    const crops = await db.crops
+      .where("themeId")
+      .equals(data.themeId)
+      .toArray();
+
+    const imageIds = crops.map((c) => c.fileImageId);
+    const images = await db.files.bulkGet(imageIds);
 
     const imagesById: Record<
       number,
-      ImageEntity & {
+      FileEntity & {
         bitmap: ImageBitmap;
       }
     > = {};
 
     for (const image of images) {
+      if (!image) continue;
       imagesById[image.id] = {
         ...image,
         bitmap: await createImageBitmap(image.blob),
       };
     }
 
-    const cropsToUpdate: { key: number; changes: UpdateSpec<CropEntity> }[] =
+    const imagesToUpdate: { key: number; changes: UpdateSpec<FileEntity> }[] =
       [];
 
     for (const crop of crops) {
-      const image = imagesById[crop.imageId];
+      const image = imagesById[crop.fileImageId];
       if (!image) continue;
 
       const blob = await generateCrop(crop, image.bitmap);
 
-      cropsToUpdate.push({
-        key: crop.id,
+      imagesToUpdate.push({
+        key: crop.fileCropId,
         changes: {
           blob,
           updatedAt: new Date(),
@@ -84,29 +80,29 @@ self.addEventListener("message", async (e) => {
       });
     }
 
-    await db.crops.bulkUpdate(cropsToUpdate);
-  }
-
-  if (e.data.type === "generate-crop/request") {
-    const data = generateCropRequest.parse(e.data);
-    const crop = await db.crops.get(data.cropId);
-    invariant(crop, "CROP_NOT_FOUND");
-    const image = await db.images.get(crop.imageId);
-    invariant(image, "IMAGE_NOT_FOUND");
-    const bitmap = await createImageBitmap(image.blob);
-    const blob = await generateCrop(crop, bitmap);
-    await db.crops.update(crop.id, { blob, updatedAt: new Date() });
+    await db.files.bulkUpdate(imagesToUpdate);
   }
 
   if (e.data.type === "generate-crop-from-image") {
     const data = generateCropFromImage.parse(e.data);
+
+    const crop = await db.crops.get(data.cropId);
+    invariant(crop, "CROP_NOT_FOUND");
+
+    const sinceUpdateSecs = (Date.now() - crop.updatedAt.getTime()) / 1000;
+    if (sinceUpdateSecs > 3) {
+      return;
+    }
+
     invariant(ctx, "MISSING_2D_CONTEXT");
     ctx.putImageData(data.imageData, 0, 0);
+
     const blob = await c.convertToBlob({
       type: "image/jpeg",
       quality: 1,
     });
-    await db.crops.update(data.cropId, { blob, updatedAt: new Date() });
+
+    await db.files.update(crop.fileCropId, { blob, updatedAt: new Date() });
   }
 });
 

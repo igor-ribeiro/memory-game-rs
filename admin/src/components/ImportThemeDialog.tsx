@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router";
 import { cn } from "tailwind-variants";
-import { SPRITE_SIZE } from "../config";
+import { LLM_ENABLED, SPRITE_SIZE } from "../config";
 import { importTheme } from "../domain/import";
 import AIIcon from "../icons/ai.svg?react";
 import UploadIcon from "../icons/upload.svg?react";
@@ -60,7 +60,7 @@ export function ImportThemeDialog({ children }: { children: ReactElement }) {
         });
         return;
       }
-      setLoading(true);
+      suggestions.enabled && setLoading(true);
       setName("");
       setFile(null);
       // Hold the image preview back while the LLM works on name suggestions,
@@ -140,7 +140,7 @@ export function ImportThemeDialog({ children }: { children: ReactElement }) {
                 </InputImage>
               </div>
               <div
-                className="bg-start flex flex-1 bg-cover bg-no-repeat"
+                className="bg-start flex flex-1 bg-cover bg-center bg-no-repeat"
                 style={{
                   backgroundImage: `url(${imageUrl})`,
                 }}
@@ -196,8 +196,7 @@ function useAISuggestions() {
   const [worker] = useState(() => new Worker());
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [loading, setLoading] = useState(false);
-  const enabled =
-    import.meta.env.VITE_LLM_API && import.meta.env.VITE_LLM_MODEL;
+  const enabled = LLM_ENABLED;
 
   useEffect(() => {
     function listener(e: MessageEvent<any>) {

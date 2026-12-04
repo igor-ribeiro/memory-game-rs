@@ -42,6 +42,9 @@ export function DeleteThemePopover({ theme }: { theme: ThemeEntity }) {
         return {
           type: "error",
           title: `Não foi possível excluir o tema "${theme.name}"`,
+          data: {
+            close: true,
+          },
         };
       },
     });

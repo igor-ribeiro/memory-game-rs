@@ -1,8 +1,9 @@
 const LLMP_API = import.meta.env.VITE_LLM_API;
 const LLMP_MODEL = import.meta.env.VITE_LLM_MODEL;
+const LLMP_ENABLE = import.meta.env.VITE_LLM_ENABLE;
 
 self.addEventListener("message", async (e) => {
-  if (!LLMP_MODEL || !LLMP_API) {
+  if (!LLMP_MODEL || !LLMP_API || ["0", "false"].includes(LLMP_ENABLE)) {
     return;
   }
 

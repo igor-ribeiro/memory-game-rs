@@ -5,11 +5,6 @@ export const generateThemeCropsRequest = z.object({
   themeId: z.number(),
 });
 
-export const generateCropRequest = z.object({
-  type: z.literal("generate-crop/request"),
-  cropId: z.number(),
-});
-
 export const generateCropFromImage = z.object({
   type: z.literal("generate-crop-from-image"),
   cropId: z.number(),
@@ -19,4 +14,3 @@ export const generateCropFromImage = z.object({
 export type GenerateThemeCropsRequest = z.infer<
   typeof generateThemeCropsRequest
 >;
-export type GenerateCropRequest = z.infer<typeof generateCropRequest>;

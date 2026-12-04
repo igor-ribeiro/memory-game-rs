@@ -1,4 +1,4 @@
-import { SubmitEvent, useCallback } from "react";
+import { SubmitEvent, useCallback, useEffect, useRef } from "react";
 import { NavLink, useNavigate } from "react-router";
 import { ThemeEntity } from "../../db";
 import { renameTheme, useCreateThemeAndOpen } from "../../domain/theme";
@@ -10,7 +10,6 @@ import { Button } from "../Button";
 import { DeleteThemePopover } from "../DeleteThemePopover";
 import { Header } from "../Header";
 import { toast } from "../ui/Toast";
-import { generateThemeCrops } from "../../workers/crop/crop";
 
 export function EditorHeader({ theme }: { theme: ThemeEntity }) {
   const createThemeAndOpen = useCreateThemeAndOpen();
@@ -24,6 +23,18 @@ export function EditorHeader({ theme }: { theme: ThemeEntity }) {
     await renameTheme(Number(id), name);
     navigate(`/${id}`);
   }
+
+  const timeout = useRef(0);
+
+  useEffect(() => {
+    if (timeout.current) {
+      clearTimeout(timeout.current);
+    }
+
+    timeout.current = setTimeout(() => {
+      worker.generate(theme.id);
+    }, 1000);
+  }, [worker.generate, theme.id]);
 
   const onExport = useCallback(async () => {
     try {
@@ -62,12 +73,6 @@ export function EditorHeader({ theme }: { theme: ThemeEntity }) {
       <div className="flex items-center gap-2">
         <Button appearance="outline" onClick={() => createThemeAndOpen()}>
           + Novo tema
-        </Button>
-        <Button
-          appearance="outline"
-          onClick={() => generateThemeCrops(theme.id)}
-        >
-          Generate crops
         </Button>
         <Button variant="primary" onClick={onExport} disabled={worker.loading}>
           {worker.loading ? (

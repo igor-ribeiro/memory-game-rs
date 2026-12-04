@@ -9,7 +9,7 @@ export function generateThemeCrops(themeId: number) {
   });
 }
 
-export function generateCrop(cropId: number, imageData?: ImageData) {
+export function updateCropFile(cropId: number, imageData?: ImageData) {
   worker.postMessage({
     type: "generate-crop-from-image",
     cropId,

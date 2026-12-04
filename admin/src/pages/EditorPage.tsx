@@ -9,7 +9,7 @@ import {
 } from "../components/editor/ImagesPanel";
 import { Header } from "../components/Header";
 import { ThemeEntity } from "../db";
-import { useCropsWithImage } from "../domain/crop";
+import { useCropsWithFile } from "../domain/crop";
 import { useThemeById } from "../domain/theme";
 
 export function EditorPage() {
@@ -36,7 +36,7 @@ export function Editor({ themeId }: { themeId: number }) {
 }
 
 function EditorCanvas({ theme }: { theme: ThemeEntity }) {
-  const crops = useCropsWithImage(theme.id);
+  const crops = useCropsWithFile(theme.id);
 
   const { cropId } = useParams();
   const crop = useMemo(() => {
@@ -46,8 +46,8 @@ function EditorCanvas({ theme }: { theme: ThemeEntity }) {
   return (
     <main className="grid flex-1 grid-cols-[minmax(720px,1fr)_minmax(200px,350px)] overflow-hidden">
       <div className="bg-checker relative flex flex-col items-center justify-between">
-        {crop?.image ? (
-          <Canvas key={crop.id} crop={crop} image={crop.image} />
+        {crop?.fileImage ? (
+          <Canvas key={crop.id} crop={crop} />
         ) : (
           <CanvasEmptyState theme={theme} />
         )}
@@ -75,7 +75,6 @@ function EditorMainPlaceholder() {
     <main className="grid flex-1 grid-cols-[minmax(720px,1fr)_minmax(200px,350px)] overflow-hidden">
       <div className="bg-checker flex flex-col items-center justify-center">
         <CanvasEmptyState />
-        <div className="bg-panel h-40 w-full border-t">&nbsp;</div>
       </div>
       <aside className="border-l">
         <ImagesPanelPlaceholder />

@@ -2,15 +2,16 @@ import Dexie, { EntityTable } from "dexie";
 
 export type ThemeEntity = {
   id: number;
+  spriteId?: number;
   name: string;
   createdAt: Date;
   updatedAt: Date;
 };
 
-export type ImageEntity = {
+export type FileEntity = {
   id: number;
-  name: string;
   themeId: number;
+  name: string;
   width: number;
   height: number;
   createdAt: Date;
@@ -21,36 +22,36 @@ export type ImageEntity = {
 export type CropEntity = {
   id: number;
   themeId: number;
-  imageId: number;
+  fileImageId: number;
+  fileCropId: number;
   order: number;
   scale: number;
   offsetX: number;
   offsetY: number;
   createdAt: Date;
   updatedAt: Date;
-  blob: Blob;
 };
 
 export type SpriteEntity = {
   themeId: number;
+  fileId: number;
   width: number;
   height: number;
   createdAt: Date;
   updatedAt: Date;
-  blob: Blob;
 };
 
 const db = new Dexie("cardsprite") as Dexie & {
   themes: EntityTable<ThemeEntity, "id">;
-  images: EntityTable<ImageEntity, "id">;
+  files: EntityTable<FileEntity, "id">;
   crops: EntityTable<CropEntity, "id">;
   sprites: EntityTable<SpriteEntity, "themeId">;
 };
 
-db.version(10).stores({
+db.version(13).stores({
   themes: "++id, &name, updatedAt",
-  images: "++id, themeId",
-  crops: "++id, themeId, imageId, order",
+  files: "++id, themeId",
+  crops: "++id, themeId, fileImageId, order",
   sprites: "themeId",
 });
 

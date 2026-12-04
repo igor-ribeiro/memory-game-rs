@@ -6,7 +6,7 @@ import {
   useRef,
 } from "react";
 import { useNavigate } from "react-router";
-import { CropEntity, ImageEntity, db } from "../../db";
+import { createCropsFromFiles } from "../../domain/crop";
 import { toast } from "../ui/Toast";
 
 const ACCEPTED = ["image/png", "image/jpeg", "image/webp"];
@@ -39,45 +39,8 @@ export function UploadFiles({
       }
     }
 
-    const imagesToCreate: Omit<ImageEntity, "id">[] = [];
-
-    for (const image of images) {
-      const bitmap = await createImageBitmap(image);
-      imagesToCreate.push({
-        name: image.name,
-        themeId: themeId,
-        height: bitmap.height,
-        width: bitmap.width,
-        blob: image,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-      bitmap.close();
-    }
-
-    const [ids, order] = await Promise.all([
-      db.images.bulkAdd(imagesToCreate, { allKeys: true }),
-      db.crops.where("themeId").equals(themeId).count(),
-    ]);
-
-    const cropsToCreate: Omit<CropEntity, "id">[] = [];
-
-    for (let i = 0; i < ids.length; i++) {
-      const imageId = ids[i];
-      cropsToCreate.push({
-        themeId: themeId,
-        imageId,
-        scale: 1,
-        offsetX: 0,
-        offsetY: 0,
-        order: order + i,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        blob: new Blob([]),
-      });
-    }
-
-    const cropId = await db.crops.bulkAdd(cropsToCreate);
+    // TODO: Upload image
+    const cropId = await createCropsFromFiles(themeId, images);
     navigate(`/${themeId}/${cropId}`);
   }
 

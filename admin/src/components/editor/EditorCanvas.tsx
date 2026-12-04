@@ -1,3 +1,4 @@
+import { useSuspendingLiveQuery } from "dexie-react-hooks";
 import {
   atom,
   PrimitiveAtom,
@@ -5,13 +6,14 @@ import {
   useSetAtom,
   WritableAtom,
 } from "jotai";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { SPRITE_SIZE } from "../../config";
-import { CropEntity, db, ImageEntity, ThemeEntity } from "../../db";
+import { CropEntity, db, FileEntity, ThemeEntity } from "../../db";
 import DeleteIcon from "../../icons/delete.svg?react";
 import DropIcon from "../../icons/drop.svg?react";
-import { generateCrop } from "../../workers/crop/crop";
+import { invariant } from "../../utils";
+import { updateCropFile } from "../../workers/crop/crop";
 import { Button } from "../Button";
 import { UploadFiles } from "./UploadFiles";
 
@@ -22,15 +24,13 @@ type CacheAtoms = {
   };
 };
 
-type Key = string | number;
-
 type Controls = Pick<CropEntity, "scale" | "offsetX" | "offsetY">;
 
 const CACHE_CAPACITY = 5;
 const cache: Map<string, CacheAtoms> = new Map();
 
-function createControlsAtom(key: Key, controls?: Controls) {
-  const cacheKey = String(key);
+function createControlsAtom(cropId: number, controls?: Controls) {
+  const cacheKey = String(cropId);
 
   if (cache.has(cacheKey)) {
     return cache.get(cacheKey)!;
@@ -49,33 +49,38 @@ function createControlsAtom(key: Key, controls?: Controls) {
       ...controls,
       ...update,
     }));
+
+    db.crops.update(cropId, {
+      ...update,
+      updatedAt: new Date(),
+    });
   });
   const atoms: CacheAtoms = { value: valueAtom, set: updateAtom };
-  const keys = Array.from(cache.keys());
-  if (keys.length === CACHE_CAPACITY) {
-    cache.delete(keys[0]);
+  const ids = Array.from(cache.keys());
+  if (ids.length === CACHE_CAPACITY) {
+    cache.delete(ids[0]);
   }
   cache.set(cacheKey, atoms);
   return atoms;
 }
 
-function useControls(key: Key, initial?: Controls) {
-  const atoms = createControlsAtom(key, initial);
+function useControls(cropId: number, initial?: Controls) {
+  const atoms = createControlsAtom(cropId, initial);
   return [useAtomValue(atoms.value), useSetAtom(atoms.set)] as const;
 }
 
-function useControlsValue(key: Key, initial?: Controls) {
-  const atoms = createControlsAtom(key, initial);
+function useControlsValue(cropId: number, initial?: Controls) {
+  const atoms = createControlsAtom(cropId, initial);
   return useAtomValue(atoms.value);
 }
 
-export function Canvas({
-  crop,
-  image,
-}: {
-  crop: CropEntity;
-  image: ImageEntity;
-}) {
+export function Canvas({ crop }: { crop: CropEntity }) {
+  const image = useSuspendingLiveQuery(
+    () => db.files.get(crop.fileImageId),
+    ["file-image", crop.fileImageId],
+  );
+  invariant(image, "FILE_NOT_FOUND");
+
   const controls = useControlsValue(crop.id, {
     scale: crop.scale,
     offsetX: crop.offsetX,
@@ -83,52 +88,45 @@ export function Canvas({
   });
   const canvasRef = useRef<HTMLCanvasElement | undefined>(undefined);
   const ctxRef = useRef<CanvasRenderingContext2D | undefined>(undefined);
-  const timeoutId = useRef(-1);
-
-  useEffect(() => {
-    if (timeoutId) {
-      clearTimeout(timeoutId.current);
-    }
-
-    timeoutId.current = setTimeout(() => {
-      db.crops.update(crop.id, controls);
-    }, 500);
-  }, [crop.id, controls]);
-
   const cropTimeout = useRef(0);
+  const [bitmap, setBitmap] = useState<ImageBitmap | null>(null);
 
   useEffect(() => {
+    createImageBitmap(image.blob).then(setBitmap);
+  }, [image.blob]);
+
+  useEffect(() => {
+    if (!bitmap) return;
+
     const ctx = ctxRef.current!;
     const c = canvasRef.current!;
 
-    createImageBitmap(image.blob).then((img) => {
-      const w = image.width * controls.scale;
-      const h = image.height * controls.scale;
-      ctx.clearRect(0, 0, c.width, c.height);
-      ctx.drawImage(
-        img,
-        -controls.offsetX + SPRITE_SIZE / 2,
-        -controls.offsetY + SPRITE_SIZE / 2,
-        w,
-        h,
-      );
+    const w = image.width * controls.scale;
+    const h = image.height * controls.scale;
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.drawImage(
+      bitmap,
+      -controls.offsetX + SPRITE_SIZE / 2,
+      -controls.offsetY + SPRITE_SIZE / 2,
+      w,
+      h,
+    );
 
-      const imageData = ctx.getImageData(
-        c.width / 2 - SPRITE_SIZE / 2,
-        c.height / 2 - SPRITE_SIZE / 2,
-        SPRITE_SIZE,
-        SPRITE_SIZE,
-      );
+    const imageData = ctx.getImageData(
+      c.width / 2 - SPRITE_SIZE / 2,
+      c.height / 2 - SPRITE_SIZE / 2,
+      SPRITE_SIZE,
+      SPRITE_SIZE,
+    );
 
-      if (cropTimeout.current) {
-        clearTimeout(cropTimeout.current);
-      }
+    if (cropTimeout.current) {
+      clearTimeout(cropTimeout.current);
+    }
 
-      cropTimeout.current = setTimeout(() => {
-        generateCrop(crop.id, imageData);
-      }, 1000);
-    });
-  }, [image.blob, image.width, image.height, controls]);
+    cropTimeout.current = setTimeout(() => {
+      updateCropFile(crop.id, imageData);
+    }, 1000);
+  }, [bitmap, image.width, image.height, controls]);
 
   return (
     <div className="relative flex w-full flex-1 items-center justify-center">
@@ -155,7 +153,7 @@ export function Canvas({
         className="border-accent absolute top-1/2 left-1/2 z-10 aspect-square -translate-x-1/2 -translate-y-1/2 border"
       />
 
-      <CanvasControls crop={crop} image={image} />
+      {image && <CanvasControls crop={crop} image={image} />}
     </div>
   );
 }
@@ -165,23 +163,27 @@ function CanvasControls({
   image,
 }: {
   crop: CropEntity;
-  image: ImageEntity;
+  image: FileEntity;
 }) {
   const [controls, setControls] = useControls(crop.id);
   const navigate = useNavigate();
 
   const onDelete = useCallback(async () => {
-    db.transaction("rw", db.crops, db.images, async () => {
-      await db.crops.delete(crop.id);
+    db.transaction("rw", db.crops, db.files, async () => {
+      await Promise.all([
+        db.crops.delete(crop.id),
+        db.files.delete(crop.fileCropId),
+      ]);
 
       const cropsWithSameImage = await db.crops
-        .where("imageId")
+        .where("fileImageId")
         .equals(image.id)
         .count();
       if (cropsWithSameImage === 0) {
-        await db.images.delete(image.id);
+        await db.files.delete(image.id);
       }
 
+      // reorder remaining crops
       const all = db.crops.where("themeId").equals(crop.themeId);
 
       let order = 0;
@@ -200,23 +202,39 @@ function CanvasControls({
   }, [crop.id, crop.themeId, image.id]);
 
   const onDuplicate = useCallback(async () => {
-    const count = await db.crops.where("themeId").equals(crop.themeId).count();
+    const id = await db.transaction("rw", db.crops, db.files, async () => {
+      const count = await db.crops
+        .where("themeId")
+        .equals(crop.themeId)
+        .count();
 
-    await db.crops
-      .add({
+      const originalFile = await db.files.get(crop.fileCropId);
+      invariant(originalFile, "FILE_NOT_FOUND");
+
+      const fileId = await db.files.add({
+        themeId: originalFile.themeId,
+        name: `crop-${count}.jpeg`,
+        blob: originalFile.blob,
+        width: originalFile.width,
+        height: originalFile.height,
+        createdAt: originalFile.createdAt,
+        updatedAt: originalFile.updatedAt,
+      });
+
+      return await db.crops.add({
         order: count,
         themeId: crop.themeId,
-        imageId: crop.imageId,
+        fileImageId: crop.fileImageId,
+        fileCropId: fileId,
         offsetY: crop.offsetY,
         offsetX: crop.offsetX,
         scale: crop.scale,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        blob: crop.blob,
-      })
-      .then((id) => {
-        navigate(`/${crop.themeId}/${id}`);
+        createdAt: crop.createdAt,
+        updatedAt: crop.updatedAt,
       });
+    });
+
+    navigate(`/${crop.themeId}/${id}`);
   }, [crop.themeId]);
 
   return (

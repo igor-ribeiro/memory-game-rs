@@ -61,15 +61,17 @@ export function ThemeCards() {
 }
 
 function ThemeCard({ theme }: { theme: ThemeWithSprite }) {
-  const count = theme.sprite ? theme.sprite.width / SPRITE_SIZE : 0;
+  const count = theme.spriteFile ? theme.spriteFile.width / SPRITE_SIZE : 0;
   const thumb = useMemo(() => {
-    return theme.sprite ? window.URL.createObjectURL(theme.sprite.blob) : null;
-  }, [theme.sprite]);
+    return theme.spriteFile
+      ? window.URL.createObjectURL(theme.spriteFile.blob)
+      : null;
+  }, [theme.spriteFile]);
 
   return (
     <NavLink to={`/${theme.id}`} className={card.slots.base}>
       <div
-        className={cn(card.slots.image, "bg-cover")}
+        className={cn(card.slots.image, "bg-cover bg-center")}
         style={{
           backgroundImage: thumb ? `url(${thumb})` : undefined,
         }}
@@ -125,7 +127,7 @@ function CreateCard() {
           autoFocus
         />
       </label>
-      <Button variant="primary" className="w-full">
+      <Button type="submit" variant="primary" className="w-full">
         + Criar primeiro tema
       </Button>
     </form>
