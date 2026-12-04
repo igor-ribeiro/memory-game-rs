@@ -13,7 +13,6 @@ export async function importTheme(name: string, file: File): Promise<number> {
     db.themes,
     db.files,
     db.crops,
-    db.sprites,
     async () => {
       const themeId = await db.themes.add({
         name,
@@ -74,13 +73,8 @@ export async function importTheme(name: string, file: File): Promise<number> {
 
       await Promise.all([
         db.crops.bulkAdd(crops),
-        db.sprites.add({
-          themeId,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          width: bitmap.width,
-          height: bitmap.height,
-          fileId: spriteId,
+        db.themes.update(themeId, {
+          spriteId,
         }),
       ]);
 

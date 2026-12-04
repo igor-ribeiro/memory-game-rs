@@ -32,27 +32,16 @@ export type CropEntity = {
   updatedAt: Date;
 };
 
-export type SpriteEntity = {
-  themeId: number;
-  fileId: number;
-  width: number;
-  height: number;
-  createdAt: Date;
-  updatedAt: Date;
-};
-
 const db = new Dexie("cardsprite") as Dexie & {
   themes: EntityTable<ThemeEntity, "id">;
   files: EntityTable<FileEntity, "id">;
   crops: EntityTable<CropEntity, "id">;
-  sprites: EntityTable<SpriteEntity, "themeId">;
 };
 
-db.version(13).stores({
+db.version(14).stores({
   themes: "++id, &name, updatedAt",
   files: "++id, themeId",
   crops: "++id, themeId, fileImageId, order",
-  sprites: "themeId",
 });
 
 export { db };

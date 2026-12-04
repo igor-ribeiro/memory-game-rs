@@ -83,7 +83,7 @@ self.addEventListener("message", async (e) => {
     await db.files.bulkUpdate(imagesToUpdate);
   }
 
-  if (e.data.type === "generate-crop-from-image") {
+  if (e.data.type === "generate-crop-from-image/request") {
     const data = generateCropFromImage.parse(e.data);
 
     const crop = await db.crops.get(data.cropId);
@@ -91,6 +91,9 @@ self.addEventListener("message", async (e) => {
 
     const sinceUpdateSecs = (Date.now() - crop.updatedAt.getTime()) / 1000;
     if (sinceUpdateSecs > 3) {
+      self.postMessage({
+        type: "generate-crop-from-image/response",
+      });
       return;
     }
 
@@ -103,6 +106,10 @@ self.addEventListener("message", async (e) => {
     });
 
     await db.files.update(crop.fileCropId, { blob, updatedAt: new Date() });
+
+    self.postMessage({
+      type: "generate-crop-from-image/response",
+    });
   }
 });
 

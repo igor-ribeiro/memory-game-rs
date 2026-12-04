@@ -1,4 +1,4 @@
-import { SubmitEvent, useCallback, useEffect, useRef } from "react";
+import { SubmitEvent, useCallback } from "react";
 import { NavLink, useNavigate } from "react-router";
 import { ThemeEntity } from "../../db";
 import { renameTheme, useCreateThemeAndOpen } from "../../domain/theme";
@@ -24,21 +24,12 @@ export function EditorHeader({ theme }: { theme: ThemeEntity }) {
     navigate(`/${id}`);
   }
 
-  const timeout = useRef(0);
-
-  useEffect(() => {
-    if (timeout.current) {
-      clearTimeout(timeout.current);
-    }
-
-    timeout.current = setTimeout(() => {
-      worker.generate(theme.id);
-    }, 1000);
-  }, [worker.generate, theme.id]);
-
   const onExport = useCallback(async () => {
     try {
       const data = await worker.generate(theme.id);
+      if (data.blob.size === 0) {
+        throw new Error("Empty sprite");
+      }
       const a = document.createElement("a");
       a.href = window.URL.createObjectURL(data.blob);
       a.download = data.filename;

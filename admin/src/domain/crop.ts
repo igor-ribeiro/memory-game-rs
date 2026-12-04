@@ -2,7 +2,6 @@ import { useSuspendingLiveQuery } from "dexie-react-hooks";
 import { SPRITE_SIZE } from "../config";
 import { CropEntity, db, FileEntity } from "../db";
 import { invariant } from "../utils";
-import { getImagesGroupById } from "./image";
 
 export type CropEntityWithFiles = CropEntity & {
   fileCrop: FileEntity;

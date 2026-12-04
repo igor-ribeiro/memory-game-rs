@@ -16,6 +16,7 @@ import { invariant } from "../../utils";
 import { updateCropFile } from "../../workers/crop/crop";
 import { Button } from "../Button";
 import { UploadFiles } from "./UploadFiles";
+import { useSpriteWorker } from "../../workers/sprite/sprite";
 
 type CacheAtoms = {
   value: PrimitiveAtom<Controls> & { init: Controls };
@@ -88,8 +89,9 @@ export function Canvas({ crop }: { crop: CropEntity }) {
   });
   const canvasRef = useRef<HTMLCanvasElement | undefined>(undefined);
   const ctxRef = useRef<CanvasRenderingContext2D | undefined>(undefined);
-  const cropTimeout = useRef(0);
+  const timeout = useRef(0);
   const [bitmap, setBitmap] = useState<ImageBitmap | null>(null);
+  const sprite = useSpriteWorker();
 
   useEffect(() => {
     createImageBitmap(image.blob).then(setBitmap);
@@ -119,14 +121,16 @@ export function Canvas({ crop }: { crop: CropEntity }) {
       SPRITE_SIZE,
     );
 
-    if (cropTimeout.current) {
-      clearTimeout(cropTimeout.current);
+    if (timeout.current) {
+      clearTimeout(timeout.current);
     }
 
-    cropTimeout.current = setTimeout(() => {
-      updateCropFile(crop.id, imageData);
+    timeout.current = setTimeout(() => {
+      updateCropFile(crop.id, imageData)
+        .then(() => sprite.generate(crop.themeId))
+        .catch(console.error);
     }, 1000);
-  }, [bitmap, image.width, image.height, controls]);
+  }, [bitmap, image.width, image.height, controls, sprite.generate]);
 
   return (
     <div className="relative flex w-full flex-1 items-center justify-center">
@@ -169,7 +173,7 @@ function CanvasControls({
   const navigate = useNavigate();
 
   const onDelete = useCallback(async () => {
-    db.transaction("rw", db.crops, db.files, async () => {
+    db.transaction("rw", db.themes, db.crops, db.files, async () => {
       await Promise.all([
         db.crops.delete(crop.id),
         db.files.delete(crop.fileCropId),
@@ -186,8 +190,23 @@ function CanvasControls({
       // reorder remaining crops
       const all = db.crops.where("themeId").equals(crop.themeId);
 
+      if ((await all.count()) === 0) {
+        const theme = await db.themes.get(crop.themeId);
+        invariant(theme, "THEME_NOT_FOUND");
+        if (theme.spriteId) {
+          await Promise.all([
+            db.files.delete(theme.spriteId),
+            db.themes.update(theme.id, {
+              spriteId: undefined,
+            }),
+          ]);
+        }
+
+        return;
+      }
+
       let order = 0;
-      all.modify((c) => {
+      await all.modify((c) => {
         c.order = order++;
       });
 

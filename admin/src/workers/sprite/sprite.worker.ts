@@ -12,6 +12,17 @@ self.addEventListener("message", async (e) => {
       db.themes.get(data.themeId),
       db.crops.where("themeId").equals(data.themeId).toArray(),
     ]);
+    if (crops.length === 0) {
+      self.postMessage(
+        generateSpriteResponse.parse({
+          type: "generate-sprite/response",
+          blob: new Blob([]),
+          filename: `empty.jpeg`,
+        }),
+      );
+      return;
+    }
+
     const files = await db.files.bulkGet(crops.map((c) => c.fileCropId));
     const filesById = files.reduce(
       (grouped: Record<number, FileEntity>, file) => {
@@ -53,25 +64,33 @@ self.addEventListener("message", async (e) => {
       type: "image/jpeg",
     });
 
-    const sprite: Omit<FileEntity, "id"> = {
-      themeId: theme.id,
+    const sprite: Pick<FileEntity, "name" | "blob" | "width" | "height"> = {
       name: `theme-${slug(theme.name)}.jpeg`,
-      createdAt: new Date(),
-      updatedAt: new Date(),
       height: c.height,
       width: c.width,
       blob,
     };
 
     await db.transaction("rw", db.themes, db.files, async () => {
-      if (theme.spriteId) {
-        await db.files.delete(theme.spriteId);
-      }
+      const theme = await db.themes.get(data.themeId);
+      invariant(theme, "THEME_NOT_FOUND");
 
-      const spriteId = await db.files.add(sprite);
-      await db.themes.update(theme.id, {
-        spriteId,
-      });
+      if (theme.spriteId) {
+        await db.files.update(theme.spriteId, {
+          ...sprite,
+          updatedAt: new Date(),
+        });
+      } else {
+        const spriteId = await db.files.add({
+          ...sprite,
+          themeId: theme.id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+        await db.themes.update(theme.id, {
+          spriteId,
+        });
+      }
     });
 
     self.postMessage(

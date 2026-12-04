@@ -84,7 +84,6 @@ export async function deleteTheme(id: number) {
     db.themes,
     db.crops,
     db.files,
-    db.sprites,
     async () => {
       const [cropsToDelete, filesToDelete] = await Promise.all([
         db.crops.where("themeId").equals(id).toArray(),
@@ -94,7 +93,6 @@ export async function deleteTheme(id: number) {
       return Promise.all([
         db.crops.bulkDelete(cropsToDelete.map((i) => i.id)),
         db.files.bulkDelete(filesToDelete.map((i) => i.id)),
-        db.sprites.delete(id),
         db.themes.delete(id),
       ]);
     },
