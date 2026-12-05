@@ -11,7 +11,12 @@
 1. [x] Import stores the full original image in every crop file (`domain/import.ts`)
     each crop file gets `blob: file` with full width/height until the crop worker overwrites it
 2. [ ] Crop controls write to the DB on every drag tick (`EditorCanvas.tsx`, `createControlsAtom`)
-    each write re-runs the crops live query; debounce/throttle the write
+    each write re-runs `useCropsWithFile`, re-rendering the whole editor
+    - [ ] Move `db.crops.update` out of `updateAtom` into the 1s debounce in `Canvas` (before `updateCropFile`)
+    - [ ] `ImageCard` reads its own file live: `useLiveQuery(() => db.files.get(crop.fileCropId))`
+    - [ ] `EditorCanvas` uses a plain crops live query (no files joined); drop `getCropsWithFile`
+          stops loading every original image blob on each re-run
+    - [ ] `Canvas` treats its crop as a one-time snapshot (atom cache already does); consider passing only `cropId`
 3. [ ] Replace the `sinceUpdateSecs > 3` guard in `crop.worker.ts`
     timestamp hack to skip regenerating on mount; skip the first canvas effect run instead (see first item)
 4. [ ] Extract the `filesById` reduce (copied in `domain/crop.ts`, `domain/theme.ts`, `sprite.worker.ts`)
