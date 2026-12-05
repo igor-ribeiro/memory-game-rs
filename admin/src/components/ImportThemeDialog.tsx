@@ -12,7 +12,7 @@ import {
 import { useNavigate } from "react-router";
 import { cn } from "tailwind-variants";
 import { LLM_ENABLED, SPRITE_SIZE } from "../config";
-import { importTheme } from "../domain/import";
+import { importTheme } from "../controllers/import-theme";
 import AIIcon from "../icons/ai.svg?react";
 import UploadIcon from "../icons/upload.svg?react";
 import { invariant } from "../utils";

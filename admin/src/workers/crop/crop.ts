@@ -9,7 +9,7 @@ export function generateThemeCrops(themeId: number) {
   });
 }
 
-export function updateCropFile(
+export async function updateCropFile(
   cropId: number,
   imageData?: ImageData,
 ): Promise<void> {
