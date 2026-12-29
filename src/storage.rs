@@ -1,0 +1,56 @@
+//! Names and records, kept on this device. Without storage the game still works.
+
+use rules::{local::MAX_PLAYERS, Mode};
+use web_sys::{window, Storage};
+
+use crate::theme::Theme;
+
+const NAMES: &str = "memory-game:names";
+
+fn storage() -> Option<Storage> {
+    window()?.local_storage().ok()?
+}
+
+fn read(key: &str) -> Option<String> {
+    storage()?.get_item(key).ok()?
+}
+
+fn write(key: &str, value: &str) {
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(key, value);
+    }
+}
+
+/// Two empty names when nothing was saved.
+pub fn load_names() -> Vec<String> {
+    let mut names: Vec<String> = read(NAMES)
+        .unwrap_or_default()
+        .lines()
+        .take(MAX_PLAYERS)
+        .map(str::to_string)
+        .collect();
+    names.resize(names.len().max(2), String::new());
+    names
+}
+
+pub fn save_names(names: &[String]) {
+    write(NAMES, &names.join("\n"));
+}
+
+/// The record depends on the number of pairs, so a theme that grows starts over.
+fn record_key(theme: &Theme, mode: Mode) -> String {
+    let mode = match mode {
+        Mode::Points => "points",
+        Mode::Time => "time",
+    };
+    format!("memory-game:record:{}:{}:{mode}", theme.id, theme.pairs)
+}
+
+/// Playing alone: the fewest attempts, or the fewest seconds.
+pub fn load_record(theme: &Theme, mode: Mode) -> Option<i64> {
+    read(&record_key(theme, mode))?.parse().ok()
+}
+
+pub fn save_record(theme: &Theme, mode: Mode, record: i64) {
+    write(&record_key(theme, mode), &record.to_string());
+}

@@ -1,0 +1,315 @@
+use rules::{
+    local::{Action, Player},
+    Mode,
+};
+use web_sys::HtmlElement;
+use yew::prelude::*;
+
+use crate::{
+    components::{
+        game_provider::GameContext,
+        theme_picker::ThemePicker,
+        ui::{avatar, clock, count, faces, icon, Icon, ThemeButton},
+    },
+    game::Game,
+    storage::{load_record, save_record},
+    theme::{Theme, THEMES},
+};
+
+const CONFETTI: usize = 28;
+
+#[derive(Properties, PartialEq)]
+pub struct Props {
+    pub on_leave: Callback<()>,
+    pub on_play_theme: Callback<&'static Theme>,
+}
+
+/// For a decided game: `winners()` is not empty.
+#[function_component(Results)]
+pub fn results(props: &Props) -> Html {
+    let game = use_context::<GameContext>().unwrap();
+    let picking = use_state(|| false);
+    let title = use_node_ref();
+    let alone = game.players.len() == 1;
+
+    // Read before saving, to tell whether it was beaten.
+    let old_record = use_state(|| {
+        let old = alone.then(|| load_record(game.theme, game.mode)).flatten();
+        let score = solo_score(&game);
+        if alone && old.is_none_or(|old| score < old) {
+            save_record(game.theme, game.mode, score);
+        }
+        old
+    });
+
+    // The board is gone: tell a screen reader what came instead.
+    use_effect_with_deps(
+        |title| {
+            if let Some(title) = title.cast::<HtmlElement>() {
+                let _ = title.focus();
+            }
+        },
+        title.clone(),
+    );
+
+    let theme = game.theme;
+    let winners = game.winners();
+    let draw = winners.len() > 1;
+
+    let (heading, subtitle, scores) = if alone {
+        solo(&game, *old_record)
+    } else {
+        let mode = if game.mode == Mode::Time {
+            "por tempo"
+        } else {
+            "por pontos"
+        };
+        let (heading, subtitle) = if draw {
+            let names: Vec<_> = winners
+                .iter()
+                .map(|i| game.players[*i].name.as_str())
+                .collect();
+            let (last, others) = names.split_last().unwrap();
+            let names = format!("{} e {last}", others.join(", "));
+            (
+                "Empate!".to_string(),
+                format!("{names} empataram. Que tal desempatar?"),
+            )
+        } else {
+            let name = &game.players[winners[0]].name;
+            (format!("{name} venceu!"), format!("{}, {mode}", theme.name))
+        };
+        let scores = if game.players.len() == 2 {
+            duel(&game)
+        } else {
+            ranking(&game)
+        };
+        (heading, subtitle, scores)
+    };
+
+    let again = if alone {
+        "Jogar de novo"
+    } else if draw {
+        "Desempatar"
+    } else {
+        "Revanche"
+    };
+    let on_again = {
+        let game = game.clone();
+        move |_| game.dispatch(Action::RestartGame)
+    };
+
+    let position = THEMES.iter().position(|item| item == theme).unwrap_or(0);
+    let mut others = (1..THEMES.len()).map(|i| &THEMES[(position + i) % THEMES.len()]);
+    let next = others.next();
+
+    let open_picker = |open: bool| {
+        let picking = picking.clone();
+        Callback::from(move |_: ()| picking.set(open))
+    };
+
+    html! {
+        <main class="results">
+            if !draw {
+                <div class="confetti" aria-hidden="true">
+                    {for (0..CONFETTI).map(|i| html! {
+                        <i style={format!(
+                            "left: {}%; top: {}%; rotate: {}deg",
+                            i * 37 % 100, i * 53 % 88, i * 47 % 90,
+                        )}></i>
+                    })}
+                </div>
+            }
+
+            <section class="results-panel">
+                <div>
+                    <h1 class="title" ref={title} tabindex="-1">{heading}</h1>
+                    <p>{subtitle}</p>
+                </div>
+                {scores}
+                <div class="choices">
+                    <button type="button" class="btn btn-main" onclick={on_again}>
+                        {icon(Icon::Redo)}{again}
+                    </button>
+                    <button type="button" class="btn" onclick={props.on_leave.reform(|_| ())}>
+                        {icon(Icon::Home)}{"Início"}
+                    </button>
+                </div>
+            </section>
+
+            if let Some(next) = next {
+                <section class="results-themes">
+                    <div class="next-theme">
+                        <span class="hand" aria-hidden="true">{faces(next, 3)}</span>
+                        <div>
+                            <span>{"A seguir"}</span>
+                            <h2>{next.name}</h2>
+                            <span>{count(next.pairs as i64, "par", "pares")}</span>
+                        </div>
+                        <button
+                            type="button"
+                            class="btn"
+                            onclick={props.on_play_theme.reform(move |_| next)}
+                        >
+                            {"Jogar"}<span class="only-wide">{next.name}</span>{icon(Icon::Next)}
+                        </button>
+                    </div>
+                    <div class="other-themes">
+                        <span class="only-wide">{"Ou outro tema"}</span>
+                        <button type="button" class="btn" onclick={open_picker(true).reform(|_| ())}>
+                            {icon(Icon::Search)}{"Todos os temas"}
+                        </button>
+                        <div class="theme-row only-wide">
+                            {for others.take(4).map(|theme| html! {
+                                <ThemeButton
+                                    key={theme.id}
+                                    {theme}
+                                    on_pick={props.on_play_theme.clone()}
+                                />
+                            })}
+                        </div>
+                    </div>
+                </section>
+            }
+
+            if *picking {
+                <ThemePicker
+                    selected={theme}
+                    on_pick={props.on_play_theme.clone()}
+                    on_close={open_picker(false)}
+                />
+            }
+        </main>
+    }
+}
+
+/// What a record is made of. Lower is better.
+fn solo_score(game: &Game) -> i64 {
+    match game.mode {
+        Mode::Points => game.players[0].attempts as i64,
+        Mode::Time => game.players[0].time.unwrap_or(0),
+    }
+}
+
+fn solo(game: &Game, old_record: Option<i64>) -> (String, String, Html) {
+    let timed = game.mode == Mode::Time;
+    let score = solo_score(game);
+    let beaten_by = old_record.map(|old| old - score).filter(|by| *by > 0);
+    let show = |score| {
+        if timed {
+            clock(score)
+        } else {
+            format!("{score}")
+        }
+    };
+    let found = format!("Você achou os {} pares", game.theme.pairs);
+
+    let (heading, subtitle) = match beaten_by {
+        Some(by) if timed => (
+            "Novo recorde!",
+            format!("{found} {} mais rápido.", count(by, "segundo", "segundos")),
+        ),
+        Some(by) => (
+            "Novo recorde!",
+            format!("{found} com {} a menos.", count(by, "jogada", "jogadas")),
+        ),
+        None => ("Muito bem!", format!("{found}.")),
+    };
+
+    let box_ = |label: &str, value: String, best: bool| {
+        html! {
+            <li class="info result-box" data-active={best.to_string()}>
+                <span class="result-value">{value}</span>
+                <span>{label}</span>
+            </li>
+        }
+    };
+
+    let scores = html! {
+        <>
+            <ul class="result-boxes">
+                {box_(if timed { "Tempo" } else { "Jogadas" }, show(score), beaten_by.is_some())}
+                if let Some(old) = old_record {
+                    {box_(if beaten_by.is_some() { "Recorde anterior" } else { "Recorde" }, show(old), false)}
+                }
+                if timed {
+                    {box_("Jogadas", game.players[0].attempts.to_string(), false)}
+                }
+            </ul>
+            <span class="hand" aria-hidden="true">{faces(game.theme, 3)}</span>
+        </>
+    };
+
+    (heading.to_string(), subtitle, scores)
+}
+
+fn score(game: &Game, player: &Player) -> (String, &'static str) {
+    match game.mode {
+        Mode::Points => (
+            player.points.to_string(),
+            if player.points == 1 { "par" } else { "pares" },
+        ),
+        Mode::Time => (clock(player.time.unwrap_or(0)), "min"),
+    }
+}
+
+fn duel(game: &Game) -> Html {
+    let winners = game.winners();
+    let won = |i| winners == [i];
+
+    html! {
+        <ul class="result-boxes">
+            {for game.players.iter().enumerate().map(|(i, player)| {
+                let (value, unit) = score(game, player);
+                html! {
+                    <li class="info result-box" data-active={won(i).to_string()}>
+                        <span class="result-player">
+                            if won(i) {
+                                <span class="crown">{icon(Icon::Crown)}</span>
+                            }
+                            {avatar(&player.name, i)}
+                        </span>
+                        <span class="result-name">{&player.name}</span>
+                        <span class="result-value">{value}</span>
+                        <span>{unit}</span>
+                    </li>
+                }
+            })}
+        </ul>
+    }
+}
+
+fn ranking(game: &Game) -> Html {
+    // Lower is better, in both modes.
+    let rank = |player: &Player| match game.mode {
+        Mode::Points => -(player.points as i64),
+        Mode::Time => player.time.unwrap_or(i64::MAX),
+    };
+    let mut players: Vec<_> = game.players.iter().enumerate().collect();
+    players.sort_by_key(|(_, player)| rank(player));
+    let best = rank(players[0].1);
+
+    html! {
+        <ol class="ranking">
+            {for players.iter().map(|(i, player)| {
+                let place = 1 + players.iter().filter(|(_, other)| rank(other) < rank(player)).count();
+                let (value, unit) = score(game, player);
+                let detail = match game.mode {
+                    Mode::Points => count(player.attempts as i64, "jogada", "jogadas"),
+                    Mode::Time if place == 1 => "Mais rápido".to_string(),
+                    Mode::Time => format!("{} s atrás", rank(player) - best),
+                };
+                html! {
+                    <li class="info ranking-row" data-active={(place == 1).to_string()}>
+                        <span class="ranking-place">{format!("{place}º")}</span>
+                        {avatar(&player.name, *i)}
+                        <span class="player-name">{&player.name}</span>
+                        <span class="player-state">{detail}</span>
+                        <span class="player-value">{value}</span>
+                        <span class="ranking-unit">{unit}</span>
+                    </li>
+                }
+            })}
+        </ol>
+    }
+}

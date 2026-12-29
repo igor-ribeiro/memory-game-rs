@@ -1,23 +1,14 @@
-use crate::components::{
-    card::Card,
-    game_provider::GameContext,
-    game_setup::{context::GameSetupContext, provider::use_game_setup},
-};
 use rules::local::Action;
 use web_sys::HtmlImageElement;
 use yew::prelude::*;
 
-#[derive(Properties, PartialEq)]
-pub struct BoardProps {
-    // pub children: Children,
-}
+use crate::components::game_provider::GameContext;
 
 #[function_component(Board)]
 pub fn board() -> Html {
-    let GameSetupContext { reset, .. } = use_game_setup();
     let game = use_context::<GameContext>().unwrap();
     let theme = game.theme;
-    let board_grid = theme.board_grid();
+    let (cols, rows) = theme.board_grid();
 
     use_effect_with_deps(
         |theme| {
@@ -28,95 +19,48 @@ pub fn board() -> Html {
         theme,
     );
 
-    let board = game.cards().enumerate().map(|(position, card)| {
-        let on_flip = {
+    let cards = game.cards().enumerate().map(|(position, card)| {
+        let number = position + 1;
+        let label = if card.found {
+            format!("Carta {number}, figura {}, par encontrado", card.value + 1)
+        } else if card.flipped {
+            format!("Carta {number}, figura {}", card.value + 1)
+        } else {
+            format!("Carta {number}, virada para baixo")
+        };
+        let onclick = {
             let game = game.clone();
-            Callback::from(move |pos: usize| game.dispatch(Action::FlipCard(pos)))
+            move |_| game.dispatch(Action::FlipCard(position))
         };
 
-        let style = format!(
-            "--position: {}; --column: {};",
-            position,
-            position % board_grid.0 as usize
-        );
-
         html! {
-            <Card
+            <button
                 key={format!("{}-{position}", game.shuffles)}
-                card={card}
-                {on_flip}
-                {position}
-                style={style}
-                front_style={theme.card_style(card.value as i32)}
-            />
+                type="button"
+                class="card"
+                style={format!("--position: {position}")}
+                aria-label={label}
+                data-flipped={card.flipped.to_string()}
+                data-found={card.found.to_string()}
+                {onclick}
+            >
+                <span class="card-front" aria-hidden="true">
+                    <span class="face" style={theme.face_style(card.value as i32)}></span>
+                </span>
+                <span class="card-back" aria-hidden="true">{number}</span>
+            </button>
         }
     });
 
-    let style = format!(
-        "grid-template-columns: repeat({}, var(--card-size));\
-            grid-template-rows: repeat({}, var(--card-size));\
-            grid-gap: var(--card-gap);",
-        board_grid.0, board_grid.1,
-    );
-
-    let on_restart_game = {
-        let game = game.clone();
-        move |_| {
-            game.dispatch(Action::RestartGame);
-        }
-    };
-
-    let on_restart_turn = {
-        let game = game.clone();
-        move |_| {
-            game.dispatch(Action::RestartTurn);
-        }
-    };
-
-    let on_flash_cards = {
-        let game = game.clone();
-        move |_| {
-            game.dispatch(Action::FlashCards);
-        }
-    };
-
-    let on_reset = { move |_| reset.emit(()) };
-
+    // The same grid lies on its side when the space is tall.
     html! {
-        <div class="flex-1 flex flex-col gap-3">
-            <div class="flex-1 flex items-center justify-center p-2">
-                <div
-                    class="grid"
-                    style={style}
-                    data-game-over={game.board_done.to_string()}
-                    key={game.board_done.to_string()}
-                >
-                    {for board}
-                </div>
-            </div>
-
-            <div class="-cartoon flex gap-2 w-full justify-between  -bg-green-100 rounded">
-                <button class="btn bg-green-200" onclick={on_reset}>
-                    {"Voltar"}
-                </button>
-
-                <div class="flex gap-2">
-                    <div class="btn-group">
-                        <button class="-btn" onclick={on_restart_game}>
-                            {"Recomeçar Jogo"}
-                        </button>
-                        <button class="-btn" onclick={on_flash_cards} disabled={game.started}>
-                            {"Mostrar cartas"}
-                        </button>
-                        <button class="-btn" onclick={on_restart_turn}>
-                            {if game.board_done {
-                                "Continuar"
-                            } else {
-                                "Recomeçar"
-                            }}
-                        </button>
-                    </div>
-                </div>
+        <div class="board">
+            <div
+                class="board-cards"
+                style={format!("--long: {cols}; --short: {rows}")}
+                data-done={game.board_done.to_string()}
+            >
+                {for cards}
             </div>
         </div>
     }

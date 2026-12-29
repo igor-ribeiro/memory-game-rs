@@ -1,6 +1,7 @@
 mod app;
 mod components;
 mod game;
+mod storage;
 mod theme;
 mod utils;
 

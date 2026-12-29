@@ -1,4 +1,4 @@
 - [x] Game setup
-- [ ] Multiple players with name
-- [ ] Localstorage
-- [ ] Highscore per game setup
+- [x] Multiple players with name
+- [x] Localstorage
+- [x] Highscore per game setup

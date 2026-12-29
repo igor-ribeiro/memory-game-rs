@@ -3,10 +3,6 @@ use web_sys::{window, CustomEvent, CustomEventInit};
 
 use crate::game::Sound;
 
-pub fn is_option_value<T: PartialEq>(value: &Option<T>, option: &T) -> bool {
-    value.as_ref().map(|v| v == option).unwrap_or_default()
-}
-
 pub fn play_sound(sound: Sound) {
     let window = window().unwrap();
     let sound_type = match sound {

@@ -23,12 +23,13 @@ impl Theme {
         (cols, (cards + cols - 1) / cols)
     }
 
-    pub fn card_style(&self, value: i32) -> String {
+    /// Shows one card of the sprite in an element of any size.
+    pub fn face_style(&self, value: i32) -> String {
         format!(
-            "background-image: url({}); \
-             background-size: calc(var(--card-size) * {}); \
-             background-position: calc(var(--card-size) * -{}) center;",
-            self.sprite, self.pairs, value
+            "background-image: url({}); background-size: {}% 100%; background-position: {}% 0;",
+            self.sprite,
+            self.pairs * 100,
+            value as f32 * 100.0 / (self.pairs - 1) as f32,
         )
     }
 }

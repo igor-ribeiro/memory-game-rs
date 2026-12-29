@@ -11,12 +11,6 @@ pub enum Sound {
     Start,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Copy)]
-pub enum GameMode {
-    SinglePlayer,
-    MultiPlayer,
-}
-
 /// The rules' game with what only the app needs: a theme, a clock and randomness.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Game {

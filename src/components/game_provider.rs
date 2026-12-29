@@ -1,10 +1,9 @@
 use crate::{
-    components::game_setup::{context::GameSetupContext, provider::use_game_setup},
-    game::{now, Game, GameMode, Sound},
+    game::{now, Game, Sound},
+    theme::Theme,
     utils::play_sound,
 };
-use log::info;
-use rules::local::Action;
+use rules::{local::Action, Mode};
 use wasm_bindgen::{prelude::Closure, JsCast};
 use web_sys::window;
 use yew::prelude::*;
@@ -13,29 +12,18 @@ pub type GameContext = UseReducerHandle<Game>;
 
 #[derive(Properties, PartialEq)]
 pub struct Props {
+    /// For 1 to 4 players. A different game needs a different `key`.
+    pub names: Vec<String>,
+    pub mode: Mode,
+    pub theme: &'static Theme,
     pub children: Children,
 }
 
 #[function_component(GameProvider)]
-pub fn game_provider(Props { children }: &Props) -> Html {
-    let GameSetupContext { setup, .. } = use_game_setup();
-
-    let game = use_reducer(|| {
-        let players = match setup.game_mode.expect("a game mode") {
-            GameMode::SinglePlayer => 1,
-            GameMode::MultiPlayer => 2,
-        };
-
-        Game::new(
-            (1..=players).map(|n| format!("Jogador {n}")).collect(),
-            setup.mode.expect("a score type"),
-            setup.theme.expect("a theme"),
-        )
-    });
+pub fn game_provider(props: &Props) -> Html {
+    let game = use_reducer(|| Game::new(props.names.clone(), props.mode, props.theme));
 
     let dispatcher = game.dispatcher();
-
-    info!("{:?}", game.started);
 
     use_effect_with_deps(
         |_| {
@@ -88,7 +76,7 @@ pub fn game_provider(Props { children }: &Props) -> Html {
 
     html! {
         <ContextProvider<GameContext> context={game}>
-            {for children.iter() }
+            {for props.children.iter()}
         </ContextProvider<GameContext>>
     }
 }
