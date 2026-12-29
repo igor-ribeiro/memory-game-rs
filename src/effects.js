@@ -177,10 +177,7 @@ const S = {
     hiss(3600, 0.025, 0.4);
     tone(660, 0.06, 0.14);
   },
-  pick: (i = 0) => {
-    hiss(3000, 0.03, 0.35);
-    bell(note(5 + (i % 8)), 0.3, 0.18, 0.01);
-  },
+  pick: () => bell(note(7), 0.3, 0.18),
   go: () => {
     tone(170, 0.14, 0.5, "sine", 70);
     [3, 5, 8].forEach((n, k) => bell(note(n), 0.3, 0.1, k * 0.05));
@@ -606,7 +603,7 @@ addEventListener(
     const button = target.closest?.("button");
     if (!button || button.disabled || button.matches(".card, [data-silent]")) return;
     if (button.matches(".theme-button")) {
-      play("pick", [...button.parentElement.children].indexOf(button));
+      play("pick");
       // The theme's cards are on the page by the next frame.
       requestAnimationFrame(() =>
         document
