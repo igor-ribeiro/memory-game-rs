@@ -1,4 +1,3 @@
-use strum::IntoEnumIterator;
 use yew::prelude::*;
 
 use crate::{
@@ -6,36 +5,24 @@ use crate::{
         context::{GameSetupContext, GameSetupField},
         provider::use_game_setup,
     },
-    game::CardType,
+    theme::THEMES,
     utils::is_option_value,
 };
-
-fn get_label(card_type: CardType) -> String {
-    match card_type {
-        CardType::NbaTeams => "NBA",
-        CardType::Disney => "Disney",
-        CardType::Colors => "Cores",
-        CardType::Animals => "Animais",
-        CardType::Kpop => "KPOP",
-        CardType::HarryPotter => "Harry Potter",
-    }
-    .to_string()
-}
 
 #[function_component(CardTypeInput)]
 pub fn game_mode_input() -> Html {
     let GameSetupContext { setup, set, .. } = use_game_setup();
 
-    let card_types = CardType::iter().map(|card_type| {
+    let themes = THEMES.iter().map(|theme| {
         let set = set.clone();
 
         let on_set_value = {
             Callback::from(move |_| {
-                set.emit(GameSetupField::Card(card_type));
+                set.emit(GameSetupField::Theme(theme));
             })
         };
 
-        let is_selected = is_option_value(&setup.card_type, &card_type);
+        let is_selected = is_option_value(&setup.theme, &theme);
 
         html! {
             <button
@@ -43,7 +30,7 @@ pub fn game_mode_input() -> Html {
                 data-active={is_selected.to_string()}
                 onclick={on_set_value}
             >
-                {get_label(card_type)}
+                {theme.name}
             </button>
         }
     });
@@ -52,7 +39,7 @@ pub fn game_mode_input() -> Html {
         <div class="text-center flex flex-col items-center">
             <h2 class="font-bold text-xl">{"Tipo de cartas"}</h2>
             <div class="btn-group btn-group-responsive">
-                {for card_types}
+                {for themes}
             </div>
         </div>
     }

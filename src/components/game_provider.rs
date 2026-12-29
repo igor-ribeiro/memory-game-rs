@@ -23,14 +23,14 @@ pub fn game_provider(Props { children }: &Props) -> Html {
     let game = use_reducer(|| match setup.score_type {
         Some(ScoreType::Hits { .. }) => match setup.game_mode {
             Some(GameMode::SinglePlayer) => {
-                Game::with_single_player_points(setup.card_type.unwrap())
+                Game::with_single_player_points(setup.theme.unwrap())
             }
-            Some(GameMode::MultiPlayer) => Game::with_multi_player_points(setup.card_type.unwrap()),
+            Some(GameMode::MultiPlayer) => Game::with_multi_player_points(setup.theme.unwrap()),
             None => unreachable!("Invalid game mode"),
         },
         Some(ScoreType::Time { .. }) => match setup.game_mode {
-            Some(GameMode::SinglePlayer) => Game::with_single_player_time(setup.card_type.unwrap()),
-            Some(GameMode::MultiPlayer) => Game::with_multi_player_time(setup.card_type.unwrap()),
+            Some(GameMode::SinglePlayer) => Game::with_single_player_time(setup.theme.unwrap()),
+            Some(GameMode::MultiPlayer) => Game::with_multi_player_time(setup.theme.unwrap()),
             None => unreachable!("Invalid game mode"),
         },
         None => unreachable!("Invalid score type"),

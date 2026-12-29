@@ -18,13 +18,13 @@ pub struct Props {
 pub fn game_setup_provider(Props { children }: &Props) -> Html {
     let setup = use_reducer(|| GameSetupValue {
         game_mode: None,
-        card_type: None,
+        theme: None,
         score_type: None,
     });
 
     // let setup = use_reducer(|| GameSetupValue {
     //     game_mode: Some(GameMode::MultiPlayer),
-    //     card_type: Some(CardType::NbaTeams),
+    //     theme: Some(&THEMES[0]),
     //     score_type: Some(ScoreType::Hits { point_per_hit: 1 }),
     // });
 

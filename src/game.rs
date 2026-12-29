@@ -5,10 +5,7 @@ use strum::EnumIter;
 use uuid::Uuid;
 use yew::Reducible;
 
-use crate::constants::{
-    ANIMALS_COUNT, COLORS, DISNEY_COUNT, HARRY_POTTER_COUNT, KPOP_COUNT, NBA_LOGOS,
-    WRONG_GUESS_TIMEOUT,
-};
+use crate::{constants::WRONG_GUESS_TIMEOUT, theme::Theme};
 
 pub enum Sound {
     Success,
@@ -16,21 +13,11 @@ pub enum Sound {
     Start,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, EnumIter, Copy)]
-pub enum CardType {
-    Colors,
-    NbaTeams,
-    Animals,
-    Kpop,
-    Disney,
-    HarryPotter,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Copy)]
 pub struct GameSetup {
     pub score_type: ScoreType,
     pub mode: GameMode,
-    pub card_type: CardType,
+    pub theme: &'static Theme,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, EnumIter, Copy)]
@@ -74,7 +61,7 @@ pub struct Game {
     pub turn: usize,
     pub players: Vec<Player>,
     pub cards: Vec<Card>,
-    pub card_type: CardType,
+    pub theme: &'static Theme,
     pub next_action: Option<NextAction>,
     pub flip_all: bool,
     pub game_started: bool,
@@ -338,36 +325,8 @@ fn get_cards(total: i32) -> Vec<Card> {
     cards
 }
 
-pub fn get_board_grid(card_type: &CardType) -> (i32, i32) {
-    match card_type {
-        CardType::Colors => (6, 4),
-        CardType::Kpop => (6, 4),
-        _ => (8, 5),
-    }
-}
-
-fn get_cards_count(card_type: CardType) -> i32 {
-    let count = match card_type {
-        CardType::NbaTeams => NBA_LOGOS.len() as i32,
-        CardType::Colors => COLORS.len() as i32,
-        CardType::Animals => ANIMALS_COUNT,
-        CardType::Kpop => KPOP_COUNT,
-        CardType::Disney => DISNEY_COUNT,
-        CardType::HarryPotter => HARRY_POTTER_COUNT,
-    };
-
-    // let count = count as i32 * 2;
-    // let cols = (count as f32).sqrt().floor() as u32;
-    // let rest = count - cols.pow(cols) as i32;
-    // let rows = rest / 2;
-
-    count * 2
-}
-
 impl Game {
-    fn default(card_type: CardType) -> Self {
-        let cards_count = get_cards_count(card_type);
-
+    fn default(theme: &'static Theme) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
             game_started: false,
@@ -377,8 +336,8 @@ impl Game {
             guess: (None, None),
             players: vec![Player::new("Jogador 1")],
             turn: 0,
-            cards: get_cards(cards_count),
-            card_type,
+            cards: get_cards(theme.cards_count()),
+            theme,
             next_action: None,
             flip_all: false,
             correct_guess: None,
@@ -391,45 +350,45 @@ impl Game {
             game_started: false,
             game_over: false,
             guess: (None, None),
-            cards: get_cards(get_cards_count(self.card_type)),
+            cards: get_cards(self.theme.cards_count()),
             flip_all: false,
             ..self.clone()
         }
     }
 
-    pub fn with_single_player_points(card_type: CardType) -> Self {
+    pub fn with_single_player_points(theme: &'static Theme) -> Self {
         Self {
             points_type: ScoreType::Hits { point_per_hit: 1 },
             mode: GameMode::SinglePlayer,
             players: vec![Player::new("Jogador 1")],
-            ..Self::default(card_type)
+            ..Self::default(theme)
         }
     }
 
-    pub fn with_single_player_time(card_type: CardType) -> Self {
+    pub fn with_single_player_time(theme: &'static Theme) -> Self {
         Self {
             points_type: ScoreType::Time { started_at: None },
             mode: GameMode::SinglePlayer,
             players: vec![Player::new("Jogador 1")],
-            ..Self::default(card_type)
+            ..Self::default(theme)
         }
     }
 
-    pub fn with_multi_player_points(card_type: CardType) -> Self {
+    pub fn with_multi_player_points(theme: &'static Theme) -> Self {
         Self {
             points_type: ScoreType::Hits { point_per_hit: 1 },
             mode: GameMode::MultiPlayer,
             players: vec![Player::new("Jogador 1"), Player::new("Jogador 2")],
-            ..Self::default(card_type)
+            ..Self::default(theme)
         }
     }
 
-    pub fn with_multi_player_time(card_type: CardType) -> Self {
+    pub fn with_multi_player_time(theme: &'static Theme) -> Self {
         Self {
             points_type: ScoreType::Time { started_at: None },
             players: vec![Player::new("Jogador 1"), Player::new("Jogador 2")],
             mode: GameMode::MultiPlayer,
-            ..Self::default(card_type)
+            ..Self::default(theme)
         }
     }
 }

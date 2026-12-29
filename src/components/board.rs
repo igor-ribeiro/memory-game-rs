@@ -4,48 +4,10 @@ use crate::{
         game_provider::GameContext,
         game_setup::{context::GameSetupContext, provider::use_game_setup},
     },
-    constants::{
-        KPOP_COUNT, KPOP_IMAGE, ANIMALS_COUNT, ANIMALS_IMAGE, COLORS, DISNEY_COUNT, DISNEY_IMAGE, HARRY_POTTER_COUNT,
-        HARRY_POTTER_IMAGE, NBA_LOGOS,
-    },
-    game::{get_board_grid, Action, CardType},
+    game::Action,
 };
 use web_sys::HtmlImageElement;
 use yew::prelude::*;
-
-fn get_background_image_style(image: &str, count: i32, position: i32) -> String {
-    format!(
-        "background-image: url({}); \
-                        background-size: calc(var(--card-size) * {});\
-                        background-position: calc(var(--card-size) * {}) center",
-        image, count, position
-    )
-}
-
-fn get_card_style(card_type: &CardType) -> Vec<String> {
-    match card_type {
-        CardType::NbaTeams => NBA_LOGOS
-            .iter()
-            .map(|url| format!("background-image: url({url})"))
-            .collect(),
-        CardType::Colors => COLORS
-            .iter()
-            .map(|color| format!("background-color: {color}"))
-            .collect::<Vec<_>>(),
-        CardType::Kpop => (0..=KPOP_COUNT)
-            .map(|i| get_background_image_style(KPOP_IMAGE, KPOP_COUNT, i))
-            .collect::<Vec<_>>(),
-        CardType::Animals => (0..=ANIMALS_COUNT)
-            .map(|i| get_background_image_style(ANIMALS_IMAGE, ANIMALS_COUNT, i))
-            .collect::<Vec<_>>(),
-        CardType::Disney => (0..=DISNEY_COUNT)
-            .map(|i| get_background_image_style(DISNEY_IMAGE, DISNEY_COUNT, i))
-            .collect::<Vec<_>>(),
-        CardType::HarryPotter => (0..=HARRY_POTTER_COUNT)
-            .map(|i| get_background_image_style(HARRY_POTTER_IMAGE, HARRY_POTTER_COUNT, i))
-            .collect::<Vec<_>>(),
-    }
-}
 
 #[derive(Properties, PartialEq)]
 pub struct BoardProps {
@@ -56,27 +18,16 @@ pub struct BoardProps {
 pub fn board() -> Html {
     let GameSetupContext { reset, .. } = use_game_setup();
     let game = use_context::<GameContext>().unwrap();
-    let card_style = get_card_style(&game.card_type);
-    let board_grid = get_board_grid(&game.card_type);
+    let theme = game.theme;
+    let board_grid = theme.board_grid();
 
     use_effect_with_deps(
-        |card_type| {
-            match card_type {
-                CardType::NbaTeams => {
-                    // Preload images.
-                    NBA_LOGOS.iter().for_each(|url| {
-                        let image = HtmlImageElement::new().unwrap();
-                        image.set_src(url);
-                    });
-                }
-                CardType::Animals => {
-                    let image = HtmlImageElement::new().unwrap();
-                    image.set_src(ANIMALS_IMAGE);
-                }
-                _ => {}
-            }
+        |theme| {
+            // Preload the sprite.
+            let image = HtmlImageElement::new().unwrap();
+            image.set_src(theme.sprite);
         },
-        game.card_type,
+        theme,
     );
 
     let board = game.cards.iter().enumerate().map(|(position, card)| {
@@ -91,8 +42,6 @@ pub fn board() -> Html {
             position % board_grid.0 as usize
         );
 
-        let front_style = format!("{};", card_style[card.value as usize],);
-
         html! {
             <Card
                 key={card.id.to_string()}
@@ -100,7 +49,7 @@ pub fn board() -> Html {
                 {on_flip}
                 {position}
                 style={style}
-                front_style={front_style}
+                front_style={theme.card_style(card.value)}
             />
         }
     });

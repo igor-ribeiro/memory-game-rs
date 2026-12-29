@@ -1,18 +1,21 @@
 use yew::{Callback, Reducible};
 
-use crate::game::{CardType, GameMode, ScoreType};
+use crate::{
+    game::{GameMode, ScoreType},
+    theme::Theme,
+};
 
 #[derive(PartialEq, Eq, Clone, Debug, Copy)]
 pub struct GameSetupValue {
     pub game_mode: Option<GameMode>,
     pub score_type: Option<ScoreType>,
-    pub card_type: Option<CardType>,
+    pub theme: Option<&'static Theme>,
 }
 
 pub enum GameSetupField {
     Mode(GameMode),
     Score(ScoreType),
-    Card(CardType),
+    Theme(&'static Theme),
 }
 
 pub enum GameSetupAction {
@@ -30,7 +33,7 @@ impl Reducible for GameSetupValue {
             GameSetupAction::Reset => {
                 next.score_type = None;
                 next.game_mode = None;
-                next.card_type = None;
+                next.theme = None;
             }
             GameSetupAction::Set(field) => match field {
                 GameSetupField::Score(value) => {
@@ -39,8 +42,8 @@ impl Reducible for GameSetupValue {
                 GameSetupField::Mode(value) => {
                     next.game_mode = Some(value);
                 }
-                GameSetupField::Card(value) => {
-                    next.card_type = Some(value);
+                GameSetupField::Theme(value) => {
+                    next.theme = Some(value);
                 }
             },
         };

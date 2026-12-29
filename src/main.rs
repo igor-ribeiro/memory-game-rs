@@ -2,6 +2,7 @@ mod app;
 mod components;
 mod constants;
 mod game;
+mod theme;
 mod utils;
 
 use app::App;
