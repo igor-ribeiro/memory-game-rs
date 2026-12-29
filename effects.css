@@ -48,6 +48,7 @@ canvas.effects {
 }
 
 .card {
+  touch-action: none; /* two quick taps are two cards, not a zoom */
   animation-duration: 0.42s;
   animation-timing-function: cubic-bezier(0.25, 1.35, 0.5, 1);
 }

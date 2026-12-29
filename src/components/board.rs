@@ -46,6 +46,7 @@ pub fn board(props: &Props) -> Html {
     // Online, a card that turns back loses its value at once: it still shows while turning.
     let shown = use_mut_ref(Vec::new);
     let opener = use_mut_ref(|| props.player);
+    let pressed = use_mut_ref(|| None);
 
     use_effect_with_deps(
         |theme| {
@@ -72,7 +73,26 @@ pub fn board(props: &Props) -> Html {
         } else {
             format!("Carta {number}, virada para baixo")
         };
-        let onclick = props.on_flip.reform(move |_: MouseEvent| position);
+        // As the finger lands: a click is lost if it slides, or if the next finger is already down.
+        let onpointerdown = {
+            let (on_flip, pressed) = (props.on_flip.clone(), pressed.clone());
+            move |event: PointerEvent| {
+                if event.button() == 0 {
+                    *pressed.borrow_mut() = Some(position);
+                    on_flip.emit(position);
+                }
+            }
+        };
+        // Keyboards and screen readers, which may only click.
+        let onclick = {
+            let (on_flip, pressed) = (props.on_flip.clone(), pressed.clone());
+            move |event: MouseEvent| {
+                let was_pressed = pressed.borrow_mut().take() == Some(position);
+                if event.detail() == 0 || !was_pressed {
+                    on_flip.emit(position);
+                }
+            }
+        };
 
         html! {
             <button
@@ -83,6 +103,7 @@ pub fn board(props: &Props) -> Html {
                 aria-label={label}
                 data-flipped={card.flipped.to_string()}
                 data-found={card.found.to_string()}
+                {onpointerdown}
                 {onclick}
             >
                 <span class="card-front" aria-hidden="true">

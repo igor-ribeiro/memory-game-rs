@@ -7,7 +7,7 @@ JS = npx esbuild @ribeirolabs/multiplayer/client --bundle --minify --format=esm 
 
 build: js
 	NODE_ENV=production $(TAILWIND) --minify
-	trunk build --public-url /memory-game-rs/
+	trunk build --release --public-url /memory-game-rs/
 
 js:
 	$(JS)
