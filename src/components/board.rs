@@ -1,7 +1,10 @@
 use web_sys::HtmlImageElement;
 use yew::prelude::*;
 
-use crate::theme::Theme;
+use crate::{
+    components::ui::{initial, player_color},
+    theme::Theme,
+};
 
 #[derive(Clone, PartialEq)]
 pub struct CardFace {
@@ -9,6 +12,14 @@ pub struct CardFace {
     pub value: Option<usize>,
     pub flipped: bool,
     pub found: bool,
+}
+
+/// Who found a card.
+#[derive(Clone, PartialEq)]
+pub struct Finder {
+    pub name: String,
+    /// Position among the players, for the color.
+    pub player: usize,
 }
 
 #[derive(Properties, PartialEq)]
@@ -19,6 +30,12 @@ pub struct Props {
     /// Another number deals the cards again.
     #[prop_or_default]
     pub deal: u32,
+    /// In the order of `cards`. Empty when only one person plays on this board.
+    #[prop_or_default]
+    pub finders: Vec<Option<Finder>>,
+    /// Whose turn it is, when it goes around: the open cards get their color.
+    #[prop_or_default]
+    pub player: Option<usize>,
     pub on_flip: Callback<usize>,
 }
 
@@ -28,6 +45,7 @@ pub fn board(props: &Props) -> Html {
     let (cols, rows) = theme.board_grid();
     // Online, a card that turns back loses its value at once: it still shows while turning.
     let shown = use_mut_ref(Vec::new);
+    let opener = use_mut_ref(|| props.player);
 
     use_effect_with_deps(
         |theme| {
@@ -45,8 +63,10 @@ pub fn board(props: &Props) -> Html {
         let value = card.value.unwrap_or(shown[position]);
         shown[position] = value;
         let number = position + 1;
+        let finder = props.finders.get(position).and_then(Option::as_ref);
         let label = if card.found {
-            format!("Carta {number}, figura {}, par encontrado", value + 1)
+            let by = finder.map_or(String::new(), |finder| format!(" por {}", finder.name));
+            format!("Carta {number}, figura {}, par encontrado{by}", value + 1)
         } else if card.flipped {
             format!("Carta {number}, figura {}", value + 1)
         } else {
@@ -69,8 +89,26 @@ pub fn board(props: &Props) -> Html {
                     <span class="face" style={theme.face_style(value as i32)}></span>
                 </span>
                 <span class="card-back" aria-hidden="true">{number}</span>
+                if let Some(finder) = finder {
+                    <span
+                        class="finder"
+                        style={format!("background: {}", player_color(finder.player))}
+                        aria-hidden="true"
+                    >
+                        {initial(&finder.name)}
+                    </span>
+                }
             </button>
         }
+    });
+
+    // A wrong pair passes the turn, but it is still theirs until it turns back.
+    let open = |card: &&CardFace| card.flipped && !card.found;
+    if props.cards.iter().filter(open).count() < 2 {
+        *opener.borrow_mut() = props.player;
+    }
+    let player = opener.borrow().map_or(String::new(), |player| {
+        format!("; --player: {}", player_color(player))
     });
 
     // The same grid lies on its side when the space is tall.
@@ -78,7 +116,7 @@ pub fn board(props: &Props) -> Html {
         <div class="board">
             <div
                 class="board-cards"
-                style={format!("--long: {cols}; --short: {rows}")}
+                style={format!("--long: {cols}; --short: {rows}{player}")}
                 data-done={props.done.to_string()}
             >
                 {for cards}

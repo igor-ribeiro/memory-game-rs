@@ -4,7 +4,7 @@ use yew::prelude::*;
 
 use crate::{
     components::{
-        board::{Board, CardFace},
+        board::{Board, CardFace, Finder},
         game_screen::{Clock, BOARD_DONE_MS},
         online_results::OnlineResults,
         online_room::is_connected,
@@ -148,6 +148,19 @@ pub fn online_match(props: &Props) -> Html {
             found: *found,
         })
         .collect();
+    let place = |id: &String| view.people.iter().position(|person| person.id == *id);
+    let finders: Vec<_> = view
+        .found_by
+        .iter()
+        .map(|id| {
+            // Whoever left the room has no place, and no color.
+            let player = place(id.as_ref()?)?;
+            Some(Finder {
+                name: view.people[player].name.clone(),
+                player,
+            })
+        })
+        .collect();
     let on_flip = {
         let room = props.room.clone();
         let allowed = !watching && (race || your_turn);
@@ -172,7 +185,7 @@ pub fn online_match(props: &Props) -> Html {
                     <p class="info watching">{"A corrida já começou. Você entra na próxima partida."}</p>
                 </div>
             } else {
-                <Board theme={props.theme} {cards} done={over} {on_flip} />
+                <Board theme={props.theme} {cards} done={over} {finders} player={view.turn.as_ref().and_then(place)} {on_flip} />
             }
             <div class="game-actions">
                 <button type="button" class="btn" onclick={props.on_leave.reform(|_| ())}>

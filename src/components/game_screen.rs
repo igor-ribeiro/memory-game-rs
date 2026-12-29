@@ -4,7 +4,7 @@ use yew::prelude::*;
 
 use crate::{
     components::{
-        board::{Board, CardFace},
+        board::{Board, CardFace, Finder},
         game_provider::GameContext,
         results::Results,
         sound_button::SoundButton,
@@ -182,6 +182,15 @@ pub fn game_screen(props: &Props) -> Html {
                 }).collect::<Vec<_>>()}
                 done={game.board_done}
                 deal={game.shuffles}
+                finders={if alone || timed {
+                    vec![]
+                } else {
+                    game.cards().map(|card| card.found_by.map(|player| Finder {
+                        name: game.players[player].name.clone(),
+                        player,
+                    })).collect::<Vec<_>>()
+                }}
+                player={(!alone && !timed).then_some(game.turn)}
                 {on_flip}
             />
             <div class="game-actions">

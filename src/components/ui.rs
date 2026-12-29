@@ -74,14 +74,18 @@ pub fn icon(icon: Icon) -> Html {
     )
 }
 
-pub fn avatar(name: &str, player: usize) -> Html {
-    let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-    let style = format!(
-        "background: {}",
-        PLAYER_COLORS[player % PLAYER_COLORS.len()]
-    );
+pub fn player_color(player: usize) -> &'static str {
+    PLAYER_COLORS[player % PLAYER_COLORS.len()]
+}
 
-    html! { <span class="avatar" {style} aria-hidden="true">{initial}</span> }
+pub fn initial(name: &str) -> String {
+    name.chars().take(1).flat_map(char::to_uppercase).collect()
+}
+
+pub fn avatar(name: &str, player: usize) -> Html {
+    let style = format!("background: {}", player_color(player));
+
+    html! { <span class="avatar" {style} aria-hidden="true">{initial(name)}</span> }
 }
 
 /// `count` faces of the theme, spread over its sprite.

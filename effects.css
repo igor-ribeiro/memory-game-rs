@@ -61,6 +61,36 @@ canvas.effects {
   transition-delay: calc(var(--position) * 9ms);
 }
 
+/* The open cards have the color of whoever's turn it is. */
+.card[data-flipped="true"]:not([data-found="true"]) {
+  box-shadow: 0 0 0 4px var(--player, var(--yellow));
+}
+
+/* Who found it: part of the faded card, not on top of it. */
+.finder {
+  display: flex;
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid #2f6b48;
+  border-radius: 50%;
+  color: #1d4730;
+  font-family: "Lilita One", "Arial Black", sans-serif;
+  font-weight: 400;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.9;
+  animation: put 0.35s cubic-bezier(0.2, 1.7, 0.4, 1) 0.6s backwards;
+}
+
+.card {
+  position: relative;
+}
+
 /* Spying: every card is up, so none needs marking. */
 .board-cards:not(:has([data-flipped="false"])) .card {
   box-shadow: none;
@@ -74,6 +104,16 @@ canvas.effects {
 
   40% {
     opacity: 1;
+  }
+}
+
+@media (max-width: 767px), (max-height: 560px) {
+  .finder {
+    right: 3px;
+    bottom: 3px;
+    width: 17px;
+    height: 17px;
+    font-size: 9.5px;
   }
 }
 
