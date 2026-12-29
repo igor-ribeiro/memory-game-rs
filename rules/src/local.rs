@@ -4,12 +4,15 @@ use crate::{
     board::{deck, Board, Flip},
     Mode, Seed,
 };
+use serde::{Deserialize, Serialize};
 
 pub const MAX_PLAYERS: usize = 4;
+/// Goes up when a saved `Game` means something else than before.
+pub const VERSION: u32 = 1;
 /// How long all cards are shown before a game.
 const FLASH_MS: i64 = 3000;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
     pub name: String,
     pub points: usize,
@@ -26,7 +29,7 @@ pub struct Card {
     pub found: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Game {
     pub mode: Mode,
     pub players: Vec<Player>,
@@ -85,6 +88,33 @@ impl Game {
             board: Board::new(pairs * 2),
             flash_until: None,
         }
+    }
+
+    /// Goes on with a saved game. `None`: it is not one for that many pairs.
+    ///
+    /// The run's clock went on meanwhile. Cards up only for a moment are turned back, so that
+    /// opening the game again is not another look at them.
+    pub fn resume(mut self, pairs: usize, now: i64) -> Option<Self> {
+        let mut values = self.deck.clone();
+        values.sort_unstable();
+        let fits = values
+            .iter()
+            .copied()
+            .eq((0..pairs).flat_map(|value| [value, value]))
+            && self.board.fits(values.len())
+            && self.board_done == self.board.is_done()
+            && (1..=MAX_PLAYERS).contains(&self.players.len())
+            && self.turn < self.players.len();
+        if !fits {
+            return None;
+        }
+        if self.time_up_at().is_some() {
+            self.board.hide();
+            self.flash_until = None;
+        }
+        // The device's clock may have been set back
+        self.run_started_at = self.run_started_at.map(|started_at| started_at.min(now));
+        Some(self)
     }
 
     /// `None`: nothing happened. `seed` is only used by the restarts.
@@ -459,6 +489,73 @@ mod tests {
         assert!(hidden.cards().all(|card| !card.flipped));
         assert_eq!(hidden.run_started_at, None);
         assert_eq!(hidden.act(Action::FlashCards, 1, SEED), None);
+    }
+
+    /// Closed and opened again.
+    fn reopened(game: &Game, now: i64) -> Game {
+        let saved = serde_json::to_string(game).unwrap();
+        let read: Game = serde_json::from_str(&saved).unwrap();
+        read.resume(PAIRS, now).expect("the same game")
+    }
+
+    #[test]
+    fn a_saved_game_goes_on_where_it_was() {
+        for mode in [Mode::Points, Mode::Time] {
+            for players in 1..=MAX_PLAYERS {
+                let new = game(players, mode);
+                let half = hidden(&miss(&hit(&new, 5), 5));
+                let one_up = flip(&half, a_pair(&half).0, 6);
+                let done = run(&new, 9);
+                // Between two players, or the end
+                let next = act(&done, Action::RestartTurn, 1);
+                for game in [new, half, one_up, done, next] {
+                    assert_eq!(reopened(&game, 1000), game);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_saved_run_keeps_its_clock_going() {
+        let started = reopened(&hit(&game(1, Mode::Time), 0), 60_000);
+        assert_eq!(run(&started, 90).players[0].time, Some(90));
+
+        // Never below zero
+        let ahead = reopened(&hit(&game(1, Mode::Time), 50_000), 10_000);
+        assert_eq!(ahead.run_started_at, Some(10_000));
+    }
+
+    #[test]
+    fn opening_a_saved_game_is_not_another_look() {
+        let missed = miss(&game(2, Mode::Points), 100);
+        assert_eq!(reopened(&missed, 101), hidden(&missed));
+
+        let spying = act(&game(1, Mode::Time), Action::FlashCards, 0);
+        let back = reopened(&spying, 1);
+        assert_eq!(back, hidden(&spying));
+        assert_eq!(back.act(Action::FlashCards, 2, SEED), None);
+        assert!(back.act(Action::FlipCard(0), 2, SEED).is_some());
+    }
+
+    #[test]
+    fn a_saved_game_that_makes_no_sense_is_dropped() {
+        let game = flip(&hit(&game(2, Mode::Points), 0), 5, 0);
+        assert_eq!(game.clone().resume(PAIRS + 1, 0), None, "the theme grew");
+
+        let broken: [fn(&mut Game); 7] = [
+            |game| game.turn = 2,
+            |game| game.players.clear(),
+            |game| game.players = vec![game.players[0].clone(); 5],
+            |game| game.deck[0] = 99,
+            |game| game.board = Board::new(4),
+            |game| game.board_done = true,
+            |game| game.board.found = vec![true; PAIRS * 2],
+        ];
+        for (i, damage) in broken.iter().enumerate() {
+            let mut game = game.clone();
+            damage(&mut game);
+            assert_eq!(game.resume(PAIRS, 0), None, "{i}");
+        }
     }
 
     #[test]

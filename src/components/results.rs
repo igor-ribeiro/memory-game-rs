@@ -31,15 +31,20 @@ pub fn results(props: &Props) -> Html {
     let game = use_context::<GameContext>().unwrap();
     let alone = game.players.len() == 1;
 
-    // Read before saving, to tell whether it was beaten.
-    let old_record = use_state(|| {
-        let old = alone.then(|| load_record(game.theme, game.mode)).flatten();
-        let score = solo_score(&game);
-        if alone && old.is_none_or(|old| score < old) {
-            save_record(game.theme, game.mode, score);
-        }
-        old
-    });
+    // Not against `old_record`: opened again, this game's own is already saved.
+    use_effect_with_deps(
+        {
+            let game = game.clone();
+            move |_| {
+                let score = solo_score(&game);
+                let record = load_record(game.theme, game.mode);
+                if alone && record.is_none_or(|record| score < record) {
+                    save_record(game.theme, game.mode, score);
+                }
+            }
+        },
+        (),
+    );
 
     let theme = game.theme;
     let winners = game.winners();
@@ -47,14 +52,14 @@ pub fn results(props: &Props) -> Html {
 
     use_outcome(if draw {
         Outcome::Draw
-    } else if alone && old_record.is_some_and(|old| solo_score(&game) < old) {
+    } else if alone && game.old_record.is_some_and(|old| solo_score(&game) < old) {
         Outcome::Record
     } else {
         Outcome::Win
     });
 
     let (heading, subtitle, scores) = if alone {
-        solo(&game, *old_record)
+        solo(&game)
     } else {
         let mode = if game.mode == Mode::Time {
             "por tempo"
@@ -246,10 +251,10 @@ fn solo_score(game: &Game) -> i64 {
     }
 }
 
-fn solo(game: &Game, old_record: Option<i64>) -> (String, String, Html) {
+fn solo(game: &Game) -> (String, String, Html) {
     let timed = game.mode == Mode::Time;
     let score = solo_score(game);
-    let beaten_by = old_record.map(|old| old - score).filter(|by| *by > 0);
+    let beaten_by = game.old_record.map(|old| old - score).filter(|by| *by > 0);
     let show = |score| {
         if timed {
             clock(score)
@@ -284,7 +289,7 @@ fn solo(game: &Game, old_record: Option<i64>) -> (String, String, Html) {
         <>
             <ul class="result-boxes">
                 {box_(if timed { "Tempo" } else { "Jogadas" }, show(score), beaten_by.is_some())}
-                if let Some(old) = old_record {
+                if let Some(old) = game.old_record {
                     {box_(if beaten_by.is_some() { "Recorde anterior" } else { "Recorde" }, show(old), false)}
                 }
                 if timed {

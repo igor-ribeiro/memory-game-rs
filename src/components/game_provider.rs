@@ -1,5 +1,6 @@
 use crate::{
     game::{now, Game},
+    storage::save_game,
     theme::Theme,
 };
 use rules::{local::Action, Mode};
@@ -15,12 +16,18 @@ pub struct Props {
     pub names: Vec<String>,
     pub mode: Mode,
     pub theme: &'static Theme,
+    /// Goes on with this one instead of a new game.
+    pub saved: Option<Game>,
     pub children: Children,
 }
 
 #[function_component(GameProvider)]
 pub fn game_provider(props: &Props) -> Html {
-    let game = use_reducer(|| Game::new(props.names.clone(), props.mode, props.theme));
+    let game = use_reducer(|| {
+        let new = || Game::new(props.names.clone(), props.mode, props.theme);
+        props.saved.clone().unwrap_or_else(new)
+    });
+    use_effect_with_deps(save_game, (*game).clone());
 
     let dispatcher = game.dispatcher();
 

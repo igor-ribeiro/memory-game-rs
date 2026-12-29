@@ -29,25 +29,22 @@ pub struct Props {
 pub fn game_screen(props: &Props) -> Html {
     let game = use_context::<GameContext>().unwrap();
     let menu_open = use_state(|| false);
-    let board_left = use_state(|| false);
+    // A game opened again when done goes straight to what comes next.
+    let board_left = use_state(|| game.board_done);
 
     use_effect_with_deps(
         {
             let board_left = board_left.clone();
             move |board_done: &bool| {
+                if !*board_done {
+                    board_left.set(false);
+                }
                 let timeout =
                     board_done.then(|| Timeout::new(BOARD_DONE_MS, move || board_left.set(true)));
                 move || drop(timeout)
             }
         },
         game.board_done,
-    );
-    use_effect_with_deps(
-        {
-            let board_left = board_left.clone();
-            move |_: &u32| board_left.set(false)
-        },
-        game.shuffles,
     );
 
     let board_left = game.board_done && *board_left;

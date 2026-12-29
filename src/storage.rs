@@ -1,11 +1,15 @@
-//! Names and records, kept on this device. Without storage the game still works.
+//! Names, records and the game being played, kept on this device. Without storage the game still works.
 
 use rules::{local::MAX_PLAYERS, Mode};
 use web_sys::{window, Storage};
 
-use crate::theme::Theme;
+use crate::{
+    game::{now, Game},
+    theme::Theme,
+};
 
 const NAMES: &str = "memory-game:names";
+const GAME: &str = "memory-game:game";
 const ONLINE_NAME: &str = "memory-game:online-name";
 
 fn storage() -> Option<Storage> {
@@ -20,6 +24,32 @@ fn write(key: &str, value: &str) {
     if let Some(storage) = storage() {
         let _ = storage.set_item(key, value);
     }
+}
+
+fn remove(key: &str) {
+    if let Some(storage) = storage() {
+        let _ = storage.remove_item(key);
+    }
+}
+
+/// The local game this device was in. One that can't go on is dropped.
+// ponytail: one for all tabs, the last to play wins. A key per tab if anyone plays in two.
+pub fn load_game() -> Option<Game> {
+    let game = Game::from_saved(&read(GAME)?, now());
+    if game.is_none() {
+        clear_game();
+    }
+    game
+}
+
+pub fn save_game(game: &Game) {
+    if let Some(game) = game.to_saved() {
+        write(GAME, &game);
+    }
+}
+
+pub fn clear_game() {
+    remove(GAME);
 }
 
 /// Two empty names when nothing was saved.

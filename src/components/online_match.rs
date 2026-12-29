@@ -28,9 +28,10 @@ pub struct Props {
 /// A match and its results.
 #[function_component(OnlineMatch)]
 pub fn online_match(props: &Props) -> Html {
-    let board_left = use_state(|| false);
     let view = props.room.view.as_ref();
     let over = view.is_some_and(|view| view.phase == Phase::Over);
+    // Coming back after the match goes straight to its results.
+    let board_left = use_state(|| over);
 
     use_effect_with_deps(
         {

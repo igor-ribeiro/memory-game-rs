@@ -61,6 +61,16 @@ impl Board {
         self.hide_at = None;
     }
 
+    /// Whether these are cards that `flip` can go on with.
+    pub fn fits(&self, cards: usize) -> bool {
+        self.found.len() == cards
+            && self.guess.len() <= 2
+            && self
+                .guess
+                .iter()
+                .all(|card| self.found.get(*card) == Some(&false))
+    }
+
     pub fn is_up(&self, card: usize) -> bool {
         self.found[card] || self.guess.contains(&card)
     }

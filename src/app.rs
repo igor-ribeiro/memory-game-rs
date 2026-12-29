@@ -13,9 +13,10 @@ use crate::{
         online_room::OnlineRoom,
         theme_picker::ThemePicker,
     },
+    game::Game,
     link::{self, code_in_address},
     online::{self, Problem},
-    storage::{load_names, load_online_name, save_names},
+    storage::{clear_game, load_game, load_names, load_online_name, save_names},
     theme::{Theme, THEMES},
 };
 
@@ -39,8 +40,12 @@ enum Screen {
     Lobby,
     Themes,
     Names,
-    /// The number tells one game from the next.
-    Game(u32),
+    Game {
+        /// Tells one game from the next.
+        number: u32,
+        /// The one to go on with, after a reload.
+        saved: Option<Game>,
+    },
     /// To enter or create a room. The problem is why the last one closed.
     OnlineEnter {
         code: String,
@@ -52,10 +57,21 @@ enum Screen {
     },
 }
 
+fn new_game(number: u32) -> Screen {
+    Screen::Game {
+        number,
+        saved: None,
+    }
+}
+
 /// A room's link opens the room, once this device knows the player's name.
+/// Without one, a game that was being played goes on.
 fn first_screen() -> Screen {
     let Some(code) = online::server().and_then(|_| code_in_address()) else {
-        return Screen::Lobby;
+        return load_game().map_or(Screen::Lobby, |game| Screen::Game {
+            number: 0,
+            saved: Some(game),
+        });
     };
     match online::saved_name(&code).unwrap_or_else(load_online_name) {
         name if name.is_empty() => Screen::OnlineEnter {
@@ -68,14 +84,27 @@ fn first_screen() -> Screen {
 
 #[function_component(App)]
 pub fn app() -> Html {
-    let setup = use_state(|| Setup {
-        who: Who::Alone,
-        mode: Mode::Points,
-        theme: &THEMES[0],
+    let screen = use_state(first_screen);
+    let setup = use_state(|| match &*screen {
+        Screen::Game {
+            saved: Some(game), ..
+        } => Setup {
+            who: if game.players.len() == 1 {
+                Who::Alone
+            } else {
+                Who::Group
+            },
+            mode: game.mode,
+            theme: game.theme,
+        },
+        _ => Setup {
+            who: Who::Alone,
+            mode: Mode::Points,
+            theme: &THEMES[0],
+        },
     });
     // As typed: an empty one is shown as "Jogador 1".
     let names = use_state(load_names);
-    let screen = use_state(first_screen);
 
     let go = |to: Screen| {
         let screen = screen.clone();
@@ -100,7 +129,7 @@ pub fn app() -> Html {
         Callback::from(move |next: Vec<String>| {
             save_names(&next);
             names.set(next);
-            screen.set(Screen::Game(0));
+            screen.set(new_game(0));
         })
     };
 
@@ -146,7 +175,7 @@ pub fn app() -> Html {
                 }
             />
         }
-    } else if let Screen::Game(number) = *screen {
+    } else if let Screen::Game { number, saved } = &*screen {
         let players = if setup.who == Who::Group {
             names
                 .iter()
@@ -161,16 +190,22 @@ pub fn app() -> Html {
         };
 
         html! {
-            <GameProvider key={number} names={players} mode={setup.mode} theme={setup.theme}>
+            <GameProvider
+                key={*number}
+                names={players}
+                mode={setup.mode}
+                theme={setup.theme}
+                saved={saved.clone()}
+            >
                 <GameScreen
-                    on_leave={go(Screen::Lobby)}
-                    on_play_theme={on_theme(Screen::Game(number + 1))}
+                    on_leave={go(Screen::Lobby).reform(|_| clear_game())}
+                    on_play_theme={on_theme(new_game(number + 1))}
                 />
             </GameProvider>
         }
     } else {
         let play = go(match setup.who {
-            Who::Alone => Screen::Game(0),
+            Who::Alone => new_game(0),
             Who::Group => Screen::Names,
             Who::Online => Screen::OnlineEnter {
                 code: String::new(),
