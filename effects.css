@@ -61,6 +61,11 @@ canvas.effects {
   transition-delay: calc(var(--position) * 9ms);
 }
 
+/* Spying: every card is up, so none needs marking. */
+.board-cards:not(:has([data-flipped="false"])) .card {
+  box-shadow: none;
+}
+
 @keyframes deal {
   from {
     opacity: 0;
