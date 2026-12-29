@@ -159,6 +159,55 @@ test("after a match: who accepts another, and who left", async () => {
   await until(() => shown().away && !shown().ready, "the guest left, and is still in the results");
 });
 
+for (const way of ["again", "straight away"]) {
+  test(`left the results, and back during the next match: ${way}`, async () => {
+    const { code } = await newRoom(server);
+    const three = ["Ana", "Bia", "Leo"].map((name) => enter(code, name));
+    await until(() => three.every((p) => p.state().room?.seats.length === 3), "three in");
+    const creator = three.find((p) => p.state().room.creator === p.state().room.you);
+    const guest = three.find((p) => p !== creator);
+    const shown = () => creator.state().view.people.find(({ id }) => id === guest.state().room.you);
+    const phase = (name) => until(() => creator.state().view.phase === name, name);
+    async function finish() {
+      const now = () => Date.now() + creator.state().clockOffset;
+      await until(() => now() > creator.state().view.startsAt + 50, "countdown");
+      // Two pairs: trying every two cards ends it
+      for (let a = 0; a < 4; a++) {
+        for (let b = a + 1; b < 4; b++) {
+          creator.send({ type: "flip", card: a });
+          creator.send({ type: "flip", card: b });
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          if (creator.state().view.phase === "over") return;
+        }
+      }
+    }
+
+    creator.send({ type: "setup", mode: "time", theme: "animals", pairs: 2 });
+    creator.send({ type: "start" });
+    await phase("playing");
+    await finish();
+    await phase("over");
+    guest.leave();
+    await until(() => shown().away, "left");
+    if (way === "again") {
+      creator.send({ type: "again" });
+      await phase("lobby");
+    }
+    creator.send({ type: "start" });
+    await phase("playing");
+    assert.equal(shown().playing, false);
+
+    guest.retry();
+    await until(() => creator.state().room.seats.every((seat) => seat.connected), "connected again");
+    assert.equal(shown().away, false, "no longer shown as gone");
+    await finish();
+    await phase("over");
+    creator.send({ type: "start" });
+    await phase("playing");
+    assert.equal(shown().playing, true, "plays the next one");
+  });
+}
+
 test("four places", async () => {
   const { code } = await newRoom(server);
   // At once: the place saved by one would be taken by the next, as on one device

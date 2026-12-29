@@ -361,7 +361,10 @@ impl State {
 
     fn start(&mut self, setup: Setup, now: i64, seed: Seed) {
         for person in &mut self.people {
+            // Only a player can be away: the room says `Back` to nobody else.
+            // Who is not here watches, and the room frees their place in a minute
             person.playing = !person.away;
+            person.away = false;
             person.ready = false;
         }
         self.phase = Phase::Playing;
@@ -672,6 +675,22 @@ mod tests {
             (person.away, person.ready, left.phase),
             (true, false, Phase::Over)
         );
+    }
+
+    #[test]
+    fn who_is_away_at_the_start_watches_and_plays_the_next_match() {
+        let three = joined(&joined(&joined(&State::new(), "1"), "2"), "3");
+        let start = |state: &State| next(state.act(Action::Start, &seat("1"), 0, SEED));
+        let state = solve(start(&next(choose(&three, "1", Mode::Points, 3))), "1", 0);
+        let state = start(&next(state.seat(SeatEvent::Away { id: "3".into() })));
+        let person = |state: &State| state.view(&seat("1")).people.remove(2);
+        assert_eq!(
+            (person(&state).playing, person(&state).away),
+            (false, false)
+        );
+
+        let state = start(&solve(state, "1", 0));
+        assert!(person(&state).playing);
     }
 
     #[test]
