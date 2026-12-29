@@ -189,6 +189,11 @@ impl Room {
         self.send(Action::Flip { card });
     }
 
+    /// When `view.can_spy`: shows all the cards for a moment.
+    pub fn spy(&self) {
+        self.send(Action::Spy);
+    }
+
     /// Creator, after a match: back to the lobby.
     pub fn again(&self) {
         self.send(Action::Again);

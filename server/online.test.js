@@ -211,6 +211,46 @@ for (const way of ["again", "straight away"]) {
   });
 }
 
+test("spying: everyone in turns, only yourself in a race, and never twice", async () => {
+  const up = (p) => p.state().view.cards.filter((card) => card !== null).length;
+  const can = (p) => p.state().view.canSpy;
+
+  const both = await start("points", 4);
+  const first = both.find(can);
+  const other = both.find((p) => p !== first);
+  other.send({ type: "spy" });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(up(first) + up(other), 0, "only on your turn");
+  first.send({ type: "spy" });
+  await until(() => up(first) === 8 && up(other) === 8, "both see all");
+  const since = Date.now();
+  // A lost connection: the same reveal, to the same end
+  first.leave();
+  first.retry();
+  await until(() => first.state().link === "open" && first.state().room?.seats.every((s) => s.connected), "back");
+  assert.equal(up(other), 8, "not cut short");
+  first.send({ type: "flip", card: 0 });
+  await until(() => up(first) === 0 && up(other) === 0, "hidden for both");
+  const lasted = Date.now() - since;
+  assert.ok(lasted > 2500 && lasted < 3500, `${lasted} ms`);
+  first.send({ type: "spy" });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(!can(first) && !can(other) && up(first) === 0, "once");
+
+  const [ana, bia] = await start("time", 4);
+  ana.send({ type: "spy" });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(up(ana), 0, "not in the countdown");
+  await until(() => Date.now() + ana.state().clockOffset > ana.state().view.startsAt + 50, "countdown");
+  ana.send({ type: "spy" });
+  await until(() => up(ana) === 8, "Ana sees all");
+  await flip(bia, 0);
+  assert.equal(up(bia), 1, "Bia does not");
+  assert.ok(!can(bia), "too late for Bia");
+  await until(() => up(ana) === 0, "hidden");
+  assert.ok(!can(ana));
+});
+
 test("four places", async () => {
   const { code } = await newRoom(server);
   // At once: the place saved by one would be taken by the next, as on one device

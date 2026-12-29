@@ -75,6 +75,7 @@ pub fn online_match(props: &Props) -> Html {
     }
 
     let race = played.mode == Mode::Time;
+    let spying = found == 0 && !view.cards.is_empty() && !view.cards.contains(&None);
     let watching = !view.people.iter().any(|p| p.id == info.you && p.playing);
     let your_turn = view.turn.as_ref() == Some(&info.you);
     // On this device's clock.
@@ -94,11 +95,14 @@ pub fn online_match(props: &Props) -> Html {
         }
     };
     let subtitle = if watching {
-        "Você entra na próxima partida".to_string()
+        html! { {"Você entra na próxima partida"} }
+    } else if spying {
+        html! { {"Espiando as cartas"} }
     } else if race {
-        "Todos ao mesmo tempo".to_string()
+        // One line on a phone too: another one would move the board when the bar changes.
+        html! { <>{"Todos "}<span class="only-wide">{"ao mesmo tempo"}</span><span class="only-compact">{"juntos"}</span></> }
     } else {
-        format!("{} de {} pares", found / 2, played.pairs)
+        html! { {format!("{} de {} pares", found / 2, played.pairs)} }
     };
 
     let tiles = view
@@ -171,6 +175,20 @@ pub fn online_match(props: &Props) -> Html {
         })
     };
 
+    let spy_button = |label: &'static str, class: &'static str| {
+        let room = props.room.clone();
+        html! {
+            <button
+                type="button"
+                class={classes!("btn", class, view.can_spy.then_some("btn-yellow"))}
+                disabled={!view.can_spy}
+                onclick={move |_| room.spy()}
+            >
+                {icon(Icon::Eye)}{label}
+            </button>
+        }
+    };
+
     html! {
         <main class={classes!("game", "game-online", race.then_some("game-race"))}>
             <div class="game-bar"></div>
@@ -188,11 +206,31 @@ pub fn online_match(props: &Props) -> Html {
                 <Board theme={props.theme} {cards} done={over} {finders} player={view.turn.as_ref().and_then(place)} {on_flip} />
             }
             <div class="game-actions">
-                <button type="button" class="btn" onclick={props.on_leave.reform(|_| ())}>
+                if !watching {
+                    {spy_button("Espiar as cartas", "only-wide")}
+                }
+                <button
+                    type="button"
+                    class={classes!("btn", view.can_spy.then_some("only-wide"))}
+                    onclick={props.on_leave.reform(|_| ())}
+                >
                     {icon(Icon::Back)}{"Sair"}
                 </button>
                 <SoundButton class="only-wide" />
-                <SoundButton icon_only=true class="only-compact" />
+                // Three do not fit beside the clock.
+                if view.can_spy {
+                    {spy_button("Espiar", "only-compact")}
+                    <button
+                        type="button"
+                        class="btn btn-icon only-compact"
+                        aria-label="Sair"
+                        onclick={props.on_leave.reform(|_| ())}
+                    >
+                        {icon(Icon::Back)}
+                    </button>
+                } else {
+                    <SoundButton icon_only=true class="only-compact" />
+                }
             </div>
             if let Some(starts_at) = starts_at {
                 <Countdown {starts_at} />

@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 /// How long a wrong pair stays up.
 pub const MISS_MS: i64 = 600;
+/// How long all cards are shown before the first flip.
+pub const FLASH_MS: i64 = 3000;
 
 /// The value at each position. Every value is there twice.
 pub fn deck(pairs: usize, seed: Seed) -> Vec<usize> {
@@ -16,7 +18,13 @@ pub fn deck(pairs: usize, seed: Seed) -> Vec<usize> {
 pub struct Board {
     pub found: Vec<bool>,
     guess: Vec<usize>, // up to two cards face up, not found
+    /// When a wrong pair, or all cards, turn back.
     pub hide_at: Option<i64>,
+    #[serde(default)]
+    flashing: bool, // all cards are up
+    /// A card was turned, or all were shown.
+    #[serde(default)]
+    pub touched: bool,
 }
 
 pub enum Flip {
@@ -32,17 +40,20 @@ impl Board {
             found: vec![false; cards],
             guess: vec![],
             hide_at: None,
+            flashing: false,
+            touched: false,
         }
     }
 
     /// `None`: that card can't be turned.
     pub fn flip(&mut self, deck: &[usize], card: usize, now: i64) -> Option<Flip> {
-        if *self.found.get(card)? || self.guess.contains(&card) {
+        if self.flashing || *self.found.get(card)? || self.guess.contains(&card) {
             return None;
         }
         if self.guess.len() == 2 {
             self.hide(); // no need to wait for the wrong pair
         }
+        self.touched = true;
         self.guess.push(card);
         let [first, second] = self.guess[..] else {
             return Some(Flip::First);
@@ -57,8 +68,24 @@ impl Board {
         Some(Flip::Hit([first, second]))
     }
 
+    /// Shows every card for a moment, once and only before the first flip. False: too late.
+    pub fn flash(&mut self, now: i64) -> bool {
+        if self.touched {
+            return false;
+        }
+        self.touched = true;
+        self.flashing = true;
+        self.hide_at = Some(now + FLASH_MS);
+        true
+    }
+
+    pub fn is_flashing(&self) -> bool {
+        self.flashing
+    }
+
     pub fn hide(&mut self) {
         self.guess.clear();
+        self.flashing = false;
         self.hide_at = None;
     }
 
@@ -66,6 +93,7 @@ impl Board {
     pub fn fits(&self, cards: usize) -> bool {
         self.found.len() == cards
             && self.guess.len() <= 2
+            && (!self.flashing || self.hide_at.is_some())
             && self
                 .guess
                 .iter()
@@ -73,7 +101,7 @@ impl Board {
     }
 
     pub fn is_up(&self, card: usize) -> bool {
-        self.found[card] || self.guess.contains(&card)
+        self.flashing || self.found[card] || self.guess.contains(&card)
     }
 
     pub fn is_done(&self) -> bool {

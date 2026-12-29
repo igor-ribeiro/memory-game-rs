@@ -9,8 +9,6 @@ use serde::{Deserialize, Serialize};
 pub const MAX_PLAYERS: usize = 4;
 /// Goes up when a saved `Game` means something else than before.
 pub const VERSION: u32 = 1;
-/// How long all cards are shown before a game.
-const FLASH_MS: i64 = 3000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
@@ -49,7 +47,6 @@ pub struct Game {
     deck: Vec<usize>,
     board: Board,
     found_by: Vec<Option<usize>>,
-    flash_until: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +87,6 @@ impl Game {
             deck: deck(pairs, seed),
             board: Board::new(pairs * 2),
             found_by: vec![None; pairs * 2],
-            flash_until: None,
         }
     }
 
@@ -119,7 +115,6 @@ impl Game {
         }
         if self.time_up_at().is_some() {
             self.board.hide();
-            self.flash_until = None;
         }
         // The device's clock may have been set back
         self.run_started_at = self.run_started_at.map(|started_at| started_at.min(now));
@@ -131,23 +126,18 @@ impl Game {
         let mut next = self.clone();
         match action {
             Action::FlipCard(card) => {
-                if self.flash_until.is_some() {
-                    return None;
-                }
                 let flip = next.board.flip(&self.deck, card, now)?;
                 next.flipped(flip, now);
             }
             Action::FlashCards => {
-                if self.started {
+                if self.started || !next.board.flash(now) {
                     return None;
                 }
                 next.started = true;
-                next.flash_until = Some(now + FLASH_MS);
             }
             Action::TimeUp => {
                 self.time_up_at()?;
                 next.board.hide();
-                next.flash_until = None;
             }
             Action::RestartTurn => {
                 if self.mode == Mode::Points {
@@ -166,13 +156,13 @@ impl Game {
 
     /// When to send `TimeUp`: a wrong pair, or all cards, turn back.
     pub fn time_up_at(&self) -> Option<i64> {
-        self.board.hide_at.or(self.flash_until)
+        self.board.hide_at
     }
 
     pub fn cards(&self) -> impl Iterator<Item = Card> + '_ {
         self.deck.iter().enumerate().map(|(i, value)| Card {
             value: *value,
-            flipped: self.flash_until.is_some() || self.board.is_up(i),
+            flipped: self.board.is_up(i),
             found: self.board.found[i],
             found_by: self.found_by[i],
         })
@@ -267,14 +257,13 @@ impl Game {
         self.board_done = false;
         self.last_guess = None;
         self.run_started_at = None;
-        self.flash_until = None;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::MISS_MS;
+    use crate::board::{FLASH_MS, MISS_MS};
 
     const PAIRS: usize = 12;
     const SEED: Seed = [7; 32];
