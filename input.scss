@@ -140,6 +140,7 @@ h2,
     min-height: 50px;
     font-weight: 900;
     font-size: 16px;
+    white-space: nowrap;
   }
 
   button + button {
@@ -1263,9 +1264,9 @@ dialog {
   grid-template: "avatar name remove" auto "avatar state remove" auto / auto minmax(0, 1fr) auto;
   align-content: center;
   align-items: center;
-  column-gap: 14px;
+  column-gap: 10px;
   min-height: 104px;
-  padding: 12px 14px;
+  padding: 12px;
 
   &[data-here="false"] {
     border-style: dashed;
@@ -1278,13 +1279,13 @@ dialog {
   }
 
   .avatar {
-    --size: 52px;
+    --size: 44px;
 
     grid-area: avatar;
   }
 
   .player-name {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   .player-state {
@@ -1312,6 +1313,14 @@ dialog {
   padding: 22px 40px 26px;
   border-top: var(--line);
   background: var(--panel);
+
+  /* It may say who everyone is waiting for. */
+  .btn-main {
+    padding-block: 6px;
+    line-height: 1.15;
+    white-space: normal;
+    text-wrap: balance;
+  }
 
   .segments button {
     padding: 0 18px;
@@ -1457,6 +1466,101 @@ dialog {
   min-height: 54px;
   margin: 0 !important;
   padding: 0 12px;
+}
+
+/* ---------- Narrower windows ---------- */
+
+.lobby-setup .segments {
+  container-type: inline-size;
+}
+
+/* Three in a narrow row: the icon goes above. */
+@container (max-width: 330px) {
+  .segments button:first-child:nth-last-child(n + 3),
+  .segments button:first-child:nth-last-child(n + 3) ~ button {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 58px;
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 1240px) {
+  .lobby-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  /* What to play on one line, the buttons on the next. */
+  .room-setup {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 16px 24px;
+
+    > :last-child {
+      grid-column: 2;
+    }
+
+    > .room-theme,
+    > .room-theme + :last-child {
+      grid-column: 1 / -1;
+    }
+
+    .btn-main {
+      min-height: 58px;
+    }
+  }
+
+  .room-theme > div {
+    flex: 1;
+  }
+
+  /* One person per line, so long names fit. */
+  .room-people ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .seat {
+    min-height: 60px;
+    padding: 6px 12px;
+
+    .avatar {
+      --size: 40px;
+    }
+  }
+}
+
+/* Fewer themes under the results: "Todos os temas" has the rest. */
+@media (max-width: 1060px) {
+  .results-themes {
+    padding-inline: 24px;
+  }
+
+  .other-themes > span {
+    white-space: nowrap;
+  }
+
+  .other-themes .theme-button:nth-child(n + 4) {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .room-panel section {
+    padding: 28px 24px;
+  }
+
+  .next-theme {
+    column-gap: 18px;
+
+    .hand {
+      --size: 76px;
+    }
+  }
+
+  .other-themes .theme-button:nth-child(n + 3) {
+    display: none;
+  }
 }
 
 /* ---------- Phones, upright or on their side ---------- */
@@ -1606,13 +1710,10 @@ dialog {
   }
 
   .room-people ul {
-    grid-template-columns: minmax(0, 1fr);
     gap: 7px;
   }
 
-  /* One line each. */
   .seat {
-    grid-template: "avatar name state remove" auto / auto minmax(0, 1fr) auto auto;
     column-gap: 9px;
     min-height: 46px;
     padding: 3px 8px;
@@ -1626,7 +1727,8 @@ dialog {
     }
 
     .player-state {
-      font-size: 14px;
+      font-size: 13px;
+      line-height: 1.2;
     }
 
     .btn {
@@ -1969,6 +2071,58 @@ dialog {
 @media (max-width: 767px) and (max-height: 740px) {
   .fan {
     display: none;
+  }
+}
+
+/* On its side, the pinned bar would cover half the screen. */
+@media (max-height: 560px) {
+  .room-setup {
+    position: static;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 820px) {
+  .other-themes > span {
+    display: none;
+  }
+}
+
+/* The smallest phones. */
+@media (max-width: 370px) {
+  .next-theme .hand {
+    display: none;
+  }
+
+  .next-theme {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .results-panel .choices-three .btn {
+    padding-inline: 8px;
+  }
+
+  .ranking-row {
+    column-gap: 6px;
+
+    .avatar {
+      --size: 30px;
+    }
+  }
+}
+
+@media (max-width: 340px) {
+  .room-theme .hand,
+  .results-panel .choices-three .icon {
+    display: none;
+  }
+
+  .ranking-row {
+    grid-template-columns: 20px auto minmax(0, 1fr) auto 32px;
+    padding-inline: 8px;
+  }
+
+  .ranking-unit {
+    font-size: 12px;
   }
 }
 
