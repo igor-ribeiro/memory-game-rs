@@ -19,13 +19,13 @@ pub fn game_setup_provider(Props { children }: &Props) -> Html {
     let setup = use_reducer(|| GameSetupValue {
         game_mode: None,
         theme: None,
-        score_type: None,
+        mode: None,
     });
 
     // let setup = use_reducer(|| GameSetupValue {
     //     game_mode: Some(GameMode::MultiPlayer),
     //     theme: Some(&THEMES[0]),
-    //     score_type: Some(ScoreType::Hits { point_per_hit: 1 }),
+    //     mode: Some(Mode::Points),
     // });
 
     let reset = {

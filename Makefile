@@ -1,10 +1,13 @@
-.PHONY: build dev-all dev-game dev-css dev-frontend dev-admin
+.PHONY: build test dev-all dev-game dev-css dev-frontend dev-admin
 
 TAILWIND = npx tailwindcss --postcss -c ./tailwind.config.js -i ./input.scss -o ./.css/output.css
 
 build:
 	NODE_ENV=production $(TAILWIND) --minify
 	trunk build --public-url memory-game-rs
+
+test:
+	cargo test --workspace
 
 # All dev targets are long-running watchers, so run them in parallel
 dev-all:

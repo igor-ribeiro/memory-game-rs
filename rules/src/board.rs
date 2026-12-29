@@ -1,0 +1,75 @@
+use crate::Seed;
+use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
+use serde::{Deserialize, Serialize};
+
+/// How long a wrong pair stays up.
+pub const MISS_MS: i64 = 600;
+
+/// The value at each position. Every value is there twice.
+pub fn deck(pairs: usize, seed: Seed) -> Vec<usize> {
+    let mut deck: Vec<usize> = (0..pairs).flat_map(|value| [value, value]).collect();
+    deck.shuffle(&mut StdRng::from_seed(seed));
+    deck
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Board {
+    pub found: Vec<bool>,
+    guess: Vec<usize>, // up to two cards face up, not found
+    pub hide_at: Option<i64>,
+}
+
+pub enum Flip {
+    First,
+    Hit,
+    Miss,
+}
+
+impl Board {
+    pub fn new(cards: usize) -> Self {
+        Self {
+            found: vec![false; cards],
+            guess: vec![],
+            hide_at: None,
+        }
+    }
+
+    /// `None`: that card can't be turned.
+    pub fn flip(&mut self, deck: &[usize], card: usize, now: i64) -> Option<Flip> {
+        if *self.found.get(card)? || self.guess.contains(&card) {
+            return None;
+        }
+        if self.guess.len() == 2 {
+            self.hide(); // no need to wait for the wrong pair
+        }
+        self.guess.push(card);
+        let [first, second] = self.guess[..] else {
+            return Some(Flip::First);
+        };
+        if deck[first] != deck[second] {
+            self.hide_at = Some(now + MISS_MS);
+            return Some(Flip::Miss);
+        }
+        self.found[first] = true;
+        self.found[second] = true;
+        self.guess.clear();
+        Some(Flip::Hit)
+    }
+
+    pub fn hide(&mut self) {
+        self.guess.clear();
+        self.hide_at = None;
+    }
+
+    pub fn is_up(&self, card: usize) -> bool {
+        self.found[card] || self.guess.contains(&card)
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.found.iter().all(|found| *found)
+    }
+
+    pub fn pairs_found(&self) -> usize {
+        self.found.iter().filter(|found| **found).count() / 2
+    }
+}

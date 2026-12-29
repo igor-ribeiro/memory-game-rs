@@ -20,8 +20,7 @@ pub fn app() -> Html {
 pub fn screen() -> Html {
     let GameSetupContext { setup, .. } = use_game_setup();
 
-    let has_setup =
-        setup.game_mode.is_some() && setup.score_type.is_some() && setup.theme.is_some();
+    let has_setup = setup.game_mode.is_some() && setup.mode.is_some() && setup.theme.is_some();
 
     html! {
         <>

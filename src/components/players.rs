@@ -1,4 +1,5 @@
-use crate::{components::game_provider::GameContext, game::ScoreType};
+use crate::components::game_provider::GameContext;
+use rules::Mode;
 use yew::prelude::*;
 
 #[function_component(Players)]
@@ -8,11 +9,11 @@ pub fn players() -> Html {
     let players = game.players.iter().enumerate().map(|(i, player)| {
         let is_turn = game.turn == i;
 
-        let points = if let ScoreType::Time { started_at } = game.points_type {
-            if started_at.is_some() && is_turn {
+        let points = if game.mode == Mode::Time {
+            if game.run_started_at.is_some() && is_turn {
                 "...".to_string()
             } else {
-                format!("{}s", player.points)
+                format!("{}s", player.time.unwrap_or(0))
             }
         } else {
             format!("{}", player.points)
@@ -20,18 +21,18 @@ pub fn players() -> Html {
 
         html! {
             <div
-                key={player.name}
+                key={i}
                 class={classes!(
                     "font-black text-center flex flex-col justify-between relative overflow-hidden p-1".to_string(),
                     is_turn.then_some("bg-yellow-200"),
                 )}
             >
                 <span class="uppercase text-sm">
-                    {player.name}
+                    {&player.name}
                 </span>
 
                 <span
-                    key={player.points}
+                    key={format!("{} {:?}", player.points, player.time)}
                     class="text-3xl animate-[ping_.7s_ease-in-out_1] [animation-direction:reverse]"
                 >
                     {points}

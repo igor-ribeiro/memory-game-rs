@@ -1,4 +1,4 @@
-use strum::IntoEnumIterator;
+use rules::Mode;
 use yew::prelude::*;
 
 use crate::{
@@ -6,14 +6,13 @@ use crate::{
         context::{GameSetupContext, GameSetupField},
         provider::use_game_setup,
     },
-    game::ScoreType,
     utils::is_option_value,
 };
 
-fn get_label(score_type: ScoreType) -> String {
-    match score_type {
-        ScoreType::Hits { .. } => "Pontos",
-        ScoreType::Time { .. } => "Tempo",
+fn get_label(mode: Mode) -> String {
+    match mode {
+        Mode::Points => "Pontos",
+        Mode::Time => "Tempo",
     }
     .to_string()
 }
@@ -22,16 +21,16 @@ fn get_label(score_type: ScoreType) -> String {
 pub fn game_mode_input() -> Html {
     let GameSetupContext { setup, set, .. } = use_game_setup();
 
-    let score_types = ScoreType::iter().map(|score_type| {
+    let modes = [Mode::Time, Mode::Points].map(|mode| {
         let set = set.clone();
 
         let on_set_value = {
             Callback::from(move |_| {
-                set.emit(GameSetupField::Score(score_type));
+                set.emit(GameSetupField::Score(mode));
             })
         };
 
-        let is_selected = is_option_value(&setup.score_type, &score_type);
+        let is_selected = is_option_value(&setup.mode, &mode);
 
         html! {
             <button
@@ -39,7 +38,7 @@ pub fn game_mode_input() -> Html {
                 data-active={is_selected.to_string()}
                 onclick={on_set_value}
             >
-                {get_label(score_type)}
+                {get_label(mode)}
             </button>
         }
     });
@@ -48,7 +47,7 @@ pub fn game_mode_input() -> Html {
         <div class="text-center flex flex-col items-center">
             <h2 class="font-bold text-xl">{"Tipo de pontuação"}</h2>
             <div class="btn-group btn-group-responsive">
-                {for score_types}
+                {for modes}
             </div>
         </div>
     }

@@ -1,0 +1,443 @@
+//! Up to four players on one device.
+
+use crate::{
+    board::{deck, Board, Flip},
+    Mode, Seed,
+};
+
+pub const MAX_PLAYERS: usize = 4;
+/// How long all cards are shown before a game.
+const FLASH_MS: i64 = 3000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Player {
+    pub name: String,
+    pub points: usize,
+    /// Seconds for the whole board. `None`: no run yet in this round.
+    pub time: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub value: usize,
+    pub flipped: bool,
+    pub found: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Game {
+    pub mode: Mode,
+    pub players: Vec<Player>,
+    /// Whose turn it is, as a position in `players`.
+    pub turn: usize,
+    /// Goes up when the cards are shuffled.
+    pub shuffles: u32,
+    pub started: bool,
+    /// Every pair is found. In time mode others may still have to run: see `winners`.
+    pub board_done: bool,
+    /// Whether the last flip made a pair. `None`: it was the first of two.
+    pub last_guess: Option<bool>,
+    /// Time mode: when the current run's first card was turned.
+    pub run_started_at: Option<i64>,
+    deck: Vec<usize>,
+    board: Board,
+    flash_until: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    FlipCard(usize),
+    /// Shows every card for a moment. Only before the first flip.
+    FlashCards,
+    /// What `time_up_at` was for.
+    TimeUp,
+    /// New cards, same turn. In points mode everyone is back to 0.
+    RestartTurn,
+    /// New cards, from the first player, without points or times.
+    RestartGame,
+}
+
+impl Game {
+    /// Panics unless there are 1 to `MAX_PLAYERS` names.
+    pub fn new(names: Vec<String>, mode: Mode, pairs: usize, seed: Seed) -> Self {
+        assert!(
+            (1..=MAX_PLAYERS).contains(&names.len()),
+            "a local game is for 1 to {MAX_PLAYERS} players"
+        );
+        let player = |name| Player {
+            name,
+            points: 0,
+            time: None,
+        };
+        Self {
+            mode,
+            players: names.into_iter().map(player).collect(),
+            turn: 0,
+            shuffles: 0,
+            started: false,
+            board_done: false,
+            last_guess: None,
+            run_started_at: None,
+            deck: deck(pairs, seed),
+            board: Board::new(pairs * 2),
+            flash_until: None,
+        }
+    }
+
+    /// `None`: nothing happened. `seed` is only used by the restarts.
+    pub fn act(&self, action: Action, now: i64, seed: Seed) -> Option<Self> {
+        let mut next = self.clone();
+        match action {
+            Action::FlipCard(card) => {
+                if self.flash_until.is_some() {
+                    return None;
+                }
+                let flip = next.board.flip(&self.deck, card, now)?;
+                next.flipped(flip, now);
+            }
+            Action::FlashCards => {
+                if self.started {
+                    return None;
+                }
+                next.started = true;
+                next.flash_until = Some(now + FLASH_MS);
+            }
+            Action::TimeUp => {
+                self.time_up_at()?;
+                next.board.hide();
+                next.flash_until = None;
+            }
+            Action::RestartTurn => {
+                if self.mode == Mode::Points {
+                    next.clear_scores();
+                }
+                next.shuffle(seed);
+            }
+            Action::RestartGame => {
+                next.clear_scores();
+                next.turn = 0;
+                next.shuffle(seed);
+            }
+        }
+        Some(next)
+    }
+
+    /// When to send `TimeUp`: a wrong pair, or all cards, turn back.
+    pub fn time_up_at(&self) -> Option<i64> {
+        self.board.hide_at.or(self.flash_until)
+    }
+
+    pub fn cards(&self) -> impl Iterator<Item = Card> + '_ {
+        self.deck.iter().enumerate().map(|(i, value)| Card {
+            value: *value,
+            flipped: self.flash_until.is_some() || self.board.is_up(i),
+            found: self.board.found[i],
+        })
+    }
+
+    /// Positions in `players`. Empty until it is decided, and more than one is a draw.
+    /// Points: when the board is done. Time: when everyone has a time.
+    pub fn winners(&self) -> Vec<usize> {
+        let best = match self.mode {
+            Mode::Points if !self.board_done => return vec![],
+            Mode::Points => self.players.iter().map(|player| player.points).max(),
+            Mode::Time if !self.everyone_has_a_time() => return vec![],
+            Mode::Time => {
+                let best = self.players.iter().filter_map(|player| player.time).min();
+                return self.players_with(|player| player.time == best);
+            }
+        };
+        self.players_with(|player| Some(player.points) == best)
+    }
+
+    fn players_with(&self, check: impl Fn(&Player) -> bool) -> Vec<usize> {
+        (0..self.players.len())
+            .filter(|i| check(&self.players[*i]))
+            .collect()
+    }
+
+    fn flipped(&mut self, flip: Flip, now: i64) {
+        self.started = true;
+        self.last_guess = match flip {
+            Flip::First => None,
+            Flip::Hit => Some(true),
+            Flip::Miss => Some(false),
+        };
+        self.board_done = self.board.is_done();
+
+        match self.mode {
+            Mode::Points => match flip {
+                Flip::First => {}
+                Flip::Hit => self.players[self.turn].points += 1,
+                Flip::Miss => self.pass_turn(),
+            },
+            Mode::Time => {
+                // The last round's times stay up until the next one begins
+                if self.run_started_at.is_none() && self.everyone_has_a_time() {
+                    self.clear_scores();
+                }
+                let started_at = *self.run_started_at.get_or_insert(now);
+                if self.board_done {
+                    self.players[self.turn].time = Some((now - started_at) / 1000);
+                    self.run_started_at = None;
+                    self.pass_turn();
+                }
+            }
+        }
+    }
+
+    fn pass_turn(&mut self) {
+        self.turn = (self.turn + 1) % self.players.len();
+    }
+
+    fn everyone_has_a_time(&self) -> bool {
+        self.players.iter().all(|player| player.time.is_some())
+    }
+
+    fn clear_scores(&mut self) {
+        for player in &mut self.players {
+            player.points = 0;
+            player.time = None;
+        }
+    }
+
+    fn shuffle(&mut self, seed: Seed) {
+        let cards = self.deck.len();
+        self.deck = deck(cards / 2, seed);
+        self.board = Board::new(cards);
+        self.shuffles += 1;
+        self.started = false;
+        self.board_done = false;
+        self.last_guess = None;
+        self.run_started_at = None;
+        self.flash_until = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::MISS_MS;
+
+    const PAIRS: usize = 12;
+    const SEED: Seed = [7; 32];
+
+    fn game(players: usize, mode: Mode) -> Game {
+        let names = (1..=players).map(|n| format!("P{n}")).collect();
+        Game::new(names, mode, PAIRS, SEED)
+    }
+    fn act(game: &Game, action: Action, now: i64) -> Game {
+        game.act(action, now, [now as u8; 32])
+            .expect("something happens")
+    }
+    fn flip(game: &Game, card: usize, now: i64) -> Game {
+        act(game, Action::FlipCard(card), now)
+    }
+    /// Two cards of the same value, not found yet.
+    fn a_pair(game: &Game) -> (usize, usize) {
+        let first = game.cards().position(|card| !card.found).unwrap();
+        let second = game
+            .deck
+            .iter()
+            .rposition(|value| *value == game.deck[first]);
+        (first, second.unwrap())
+    }
+    /// The last wrong pair turned back.
+    fn hidden(game: &Game) -> Game {
+        game.act(Action::TimeUp, 0, SEED).unwrap_or(game.clone())
+    }
+    fn hit(game: &Game, now: i64) -> Game {
+        let (first, second) = a_pair(game);
+        flip(&flip(&hidden(game), first, now), second, now)
+    }
+    fn miss(game: &Game, now: i64) -> Game {
+        let (first, twin) = a_pair(game);
+        let other = game
+            .cards()
+            .enumerate()
+            .position(|(i, card)| !card.found && i != first && i != twin);
+        flip(&flip(&hidden(game), first, now), other.unwrap(), now)
+    }
+    /// A whole board in `seconds`, from the first flip to the last.
+    fn run(game: &Game, seconds: i64) -> Game {
+        let mut game = hit(game, 0);
+        while !game.board_done {
+            game = hit(&game, seconds * 1000);
+        }
+        game
+    }
+    fn points(game: &Game) -> Vec<usize> {
+        game.players.iter().map(|player| player.points).collect()
+    }
+    fn times(game: &Game) -> Vec<Option<i64>> {
+        game.players.iter().map(|player| player.time).collect()
+    }
+    /// Each player in turn finds that many pairs, then misses. The last one ends the board.
+    fn play_points(scores: &[usize]) -> Game {
+        assert_eq!(scores.iter().sum::<usize>(), PAIRS);
+        let mut game = game(scores.len(), Mode::Points);
+        for (player, score) in scores.iter().enumerate() {
+            assert_eq!(game.turn, player);
+            for _ in 0..*score {
+                game = hit(&game, 0);
+            }
+            if player + 1 < scores.len() {
+                game = miss(&game, 0);
+            }
+        }
+        game
+    }
+
+    #[test]
+    fn points_the_turn_goes_around_with_any_number_of_players() {
+        for players in 1..=MAX_PLAYERS {
+            let mut game = game(players, Mode::Points);
+            for turn in 0..players * 2 {
+                assert_eq!(game.turn, turn % players);
+                game = hit(&game, 0);
+                assert_eq!(game.turn, turn % players, "a pair is another go");
+                assert_eq!(game.last_guess, Some(true));
+                if !game.board_done && turn + 1 < players * 2 {
+                    game = miss(&game, 0);
+                    assert_eq!(game.last_guess, Some(false));
+                }
+            }
+            assert_eq!(points(&game), vec![2; players]);
+            assert!(game.winners().is_empty(), "not decided yet");
+        }
+    }
+
+    #[test]
+    fn points_the_most_pairs_win_and_equals_draw() {
+        for (scores, winners) in [
+            (&[12][..], vec![0]),
+            (&[5, 7], vec![1]),
+            (&[6, 6], vec![0, 1]),
+            (&[6, 2, 4], vec![0]),
+            (&[5, 2, 5], vec![0, 2]),
+            (&[4, 4, 4], vec![0, 1, 2]),
+            (&[1, 2, 3, 6], vec![3]),
+            (&[5, 0, 5, 2], vec![0, 2]),
+            (&[3, 3, 3, 3], vec![0, 1, 2, 3]),
+        ] {
+            let game = play_points(scores);
+            assert!(game.board_done);
+            assert_eq!(points(&game), scores);
+            assert_eq!(game.winners(), winners, "{scores:?}");
+        }
+    }
+
+    #[test]
+    fn time_each_player_runs_the_whole_board_and_the_fastest_wins() {
+        for (seconds, winners) in [
+            (&[30][..], vec![0]),
+            (&[30, 20], vec![1]),
+            (&[30, 30], vec![0, 1]),
+            (&[30, 40, 25], vec![2]),
+            (&[25, 40, 25], vec![0, 2]),
+            (&[9, 40, 25, 10], vec![0]),
+            (&[50, 9, 9, 9], vec![1, 2, 3]),
+            (&[9, 0, 8, 7], vec![1]), // under a second is still a time
+        ] {
+            let mut game = game(seconds.len(), Mode::Time);
+            for (player, time) in seconds.iter().enumerate() {
+                assert_eq!(game.turn, player);
+                assert!(game.winners().is_empty(), "someone has no time yet");
+                game = run(&game, *time);
+                assert_eq!(game.players[player].time, Some(*time));
+                if player + 1 < seconds.len() {
+                    game = act(&game, Action::RestartTurn, 1);
+                }
+            }
+            assert_eq!(game.turn, 0);
+            assert_eq!(game.winners(), winners, "{seconds:?}");
+        }
+    }
+
+    #[test]
+    fn time_a_miss_keeps_the_turn() {
+        let game = miss(&game(3, Mode::Time), 0);
+        assert_eq!((game.turn, game.run_started_at), (0, Some(0)));
+    }
+
+    #[test]
+    fn time_the_last_rounds_times_stay_until_the_next_first_flip() {
+        for players in 1..=MAX_PLAYERS {
+            let mut game = game(players, Mode::Time);
+            for _ in 0..players {
+                game = act(&run(&game, 5), Action::RestartTurn, 1);
+            }
+            assert_eq!(times(&game), vec![Some(5); players]);
+            assert_eq!(game.winners().len(), players);
+            let game = flip(&game, 0, 0);
+            assert_eq!(times(&game), vec![None; players]);
+            assert!(game.winners().is_empty());
+        }
+    }
+
+    #[test]
+    fn restarting_a_turn_keeps_the_player_and_restarting_the_game_does_not() {
+        for players in 2..=MAX_PLAYERS {
+            let points_game = miss(&hit(&game(players, Mode::Points), 0), 0);
+            let turn = act(&points_game, Action::RestartTurn, 1);
+            assert_eq!((turn.turn, points(&turn)), (1, vec![0; players]));
+
+            let time_game = act(&run(&game(players, Mode::Time), 5), Action::RestartTurn, 1);
+            let half = flip(&time_game, 0, 0);
+            let turn = act(&half, Action::RestartTurn, 2);
+            assert_eq!((turn.turn, turn.players[0].time), (1, Some(5)));
+            assert_eq!(turn.run_started_at, None);
+
+            for before in [points_game, half] {
+                let after = act(&before, Action::RestartGame, 3);
+                assert_eq!(after.turn, 0);
+                assert_eq!(points(&after), vec![0; players]);
+                assert_eq!(times(&after), vec![None; players]);
+                assert!(!after.started && after.cards().all(|card| !card.flipped));
+                assert_eq!(after.shuffles, before.shuffles + 1);
+                assert_ne!(after.deck, before.deck);
+            }
+        }
+    }
+
+    #[test]
+    fn a_wrong_pair_turns_back_when_its_time_is_up_or_at_the_next_flip() {
+        let missed = miss(&game(2, Mode::Points), 100);
+        assert_eq!(missed.time_up_at(), Some(100 + MISS_MS));
+        let up = |game: &Game| game.cards().filter(|card| card.flipped).count();
+        assert_eq!(up(&missed), 2);
+
+        let hidden = act(&missed, Action::TimeUp, 700);
+        assert_eq!((up(&hidden), hidden.time_up_at()), (0, None));
+        let card = missed.cards().position(|card| !card.flipped).unwrap();
+        let next = flip(&missed, card, 200);
+        assert_eq!((up(&next), next.time_up_at()), (1, None));
+    }
+
+    #[test]
+    fn all_cards_show_for_a_moment_only_before_the_start() {
+        let shown = act(&game(1, Mode::Time), Action::FlashCards, 0);
+        assert!(shown.cards().all(|card| card.flipped && !card.found));
+        assert_eq!(shown.act(Action::FlipCard(0), 1, SEED), None);
+        assert_eq!(shown.time_up_at(), Some(FLASH_MS));
+
+        let hidden = act(&shown, Action::TimeUp, FLASH_MS);
+        assert!(hidden.cards().all(|card| !card.flipped));
+        assert_eq!(hidden.run_started_at, None);
+        assert_eq!(hidden.act(Action::FlashCards, 1, SEED), None);
+    }
+
+    #[test]
+    fn what_can_not_be_done_changes_nothing() {
+        let game = flip(&game(1, Mode::Points), 0, 0);
+        assert_eq!(game.act(Action::FlipCard(0), 0, SEED), None);
+        assert_eq!(game.act(Action::FlipCard(999), 0, SEED), None);
+        assert_eq!(game.act(Action::TimeUp, 0, SEED), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "1 to 4 players")]
+    fn five_are_too_many() {
+        game(5, Mode::Points);
+    }
+}

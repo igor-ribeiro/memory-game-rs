@@ -1,1 +1,0 @@
-pub const WRONG_GUESS_TIMEOUT: i32 = 600;

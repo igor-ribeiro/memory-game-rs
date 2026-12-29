@@ -1,11 +1,9 @@
-use chrono::offset;
-use rand::prelude::*;
-use std::rc::Rc;
-use strum::EnumIter;
-use uuid::Uuid;
+use getrandom::getrandom;
+use rules::{local, Mode, Seed};
+use std::{ops::Deref, rc::Rc};
 use yew::Reducible;
 
-use crate::{constants::WRONG_GUESS_TIMEOUT, theme::Theme};
+use crate::theme::Theme;
 
 pub enum Sound {
     Success,
@@ -14,381 +12,56 @@ pub enum Sound {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Copy)]
-pub struct GameSetup {
-    pub score_type: ScoreType,
-    pub mode: GameMode,
-    pub theme: &'static Theme,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, EnumIter, Copy)]
-pub enum ScoreType {
-    Time { started_at: Option<i64> },
-    Hits { point_per_hit: i32 },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Copy)]
 pub enum GameMode {
     SinglePlayer,
     MultiPlayer,
 }
 
-#[derive(Default, Clone, Debug, PartialEq, Eq)]
-pub struct Card {
-    pub id: String,
-    pub value: i32,
-    pub flipped: bool,
-}
-
+/// The rules' game with what only the app needs: a theme, a clock and randomness.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Player {
-    pub name: &'static str,
-    pub points: i32,
-}
-
-impl Player {
-    fn new(name: &'static str) -> Self {
-        Self { name, points: 0 }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Game {
-    pub id: String,
-    pub game_over: bool,
-    pub points_type: ScoreType,
-    pub mode: GameMode,
-    pub guess: (Option<usize>, Option<usize>),
-    pub turn: usize,
-    pub players: Vec<Player>,
-    pub cards: Vec<Card>,
     pub theme: &'static Theme,
-    pub next_action: Option<NextAction>,
-    pub flip_all: bool,
-    pub game_started: bool,
-    pub correct_guess: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NextAction {
-    pub action: Action,
-    pub after_ms: i32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Action {
-    FlipCard(usize),
-    FlashCards(bool),
-    NextTurn,
-    RestartTurn,
-    RestartGame,
-}
-
-impl Reducible for Game {
-    type Action = Action;
-
-    fn reduce(self: Rc<Self>, action: Self::Action) -> Rc<Self> {
-        let mut state = self.as_ref().clone();
-
-        state.next_action = None;
-
-        let next = match action {
-            Action::FlipCard(position) => {
-                let card = &state.cards[position];
-
-                state.points_type = match state.points_type {
-                    ScoreType::Time { started_at: None } => ScoreType::Time {
-                        started_at: Some(offset::Local::now().timestamp()),
-                    },
-                    _ => state.points_type,
-                };
-
-                let players_with_points = self
-                    .players
-                    .iter()
-                    .filter(|player| player.points > 0)
-                    .collect::<Vec<_>>()
-                    .len();
-
-                // Reset players points when starting a new round.
-                if players_with_points == self.players.len() {
-                    if let ScoreType::Time { .. } = state.points_type {
-                        state
-                            .players
-                            .iter_mut()
-                            .for_each(|player| player.points = 0);
-                    }
-                }
-
-                let player = &mut state.players[self.turn];
-
-                if card.flipped {
-                    return self;
-                }
-
-                state.game_started = true;
-
-                let is_correct_guess = match state.guess {
-                    (None, None) => {
-                        state.guess.0 = Some(position);
-                        let card = &mut state.cards[position];
-                        card.flipped = true;
-
-                        None
-                    }
-                    (Some(first_pos), None) => {
-                        let first_value = state.cards[first_pos].value;
-                        let second = &mut state.cards[position];
-
-                        second.flipped = true;
-
-                        if first_value == second.value {
-                            state.game_over = state
-                                .cards
-                                .iter()
-                                .filter(|card| !card.flipped)
-                                .collect::<Vec<_>>()
-                                .is_empty();
-
-                            state.guess = (None, None);
-
-                            Some(true)
-                        } else {
-                            state.guess.1 = Some(position);
-
-                            Some(false)
-                        }
-                    }
-                    (Some(first_pos), Some(second_pos)) => {
-                        state.cards.iter_mut().enumerate().for_each(|(i, card)| {
-                            if i == first_pos || i == second_pos {
-                                card.flipped = false;
-                            }
-                        });
-
-                        state.guess = (Some(position), None);
-
-                        let card = &mut state.cards[position];
-                        card.flipped = true;
-                        None
-                    }
-                    _ => None,
-                };
-
-                let mut next_points: Option<i32> = None;
-                let mut next_turn: Option<bool> = None;
-
-                state.correct_guess = is_correct_guess;
-
-                if let Some(false) = is_correct_guess {
-                    state.next_action = Some(NextAction {
-                        action: Action::NextTurn,
-                        after_ms: WRONG_GUESS_TIMEOUT,
-                    });
-                }
-
-                match state.points_type {
-                    ScoreType::Time {
-                        started_at: Some(started_at),
-                    } => {
-                        if state.game_over {
-                            let now = offset::Local::now().timestamp();
-                            next_points = Some((now - started_at) as i32);
-
-                            if let GameMode::MultiPlayer = state.mode {
-                                next_turn = Some(true);
-                            }
-                        }
-                    }
-                    ScoreType::Hits {
-                        point_per_hit: points_per_hit,
-                    } => {
-                        if is_correct_guess.is_some() {
-                            if let Some(true) = is_correct_guess {
-                                next_points = Some(player.points + points_per_hit);
-                            } else if let GameMode::MultiPlayer = state.mode {
-                                next_turn = Some(true);
-                            }
-                        }
-                    }
-                    _ => {}
-                };
-
-                if let Some(points) = next_points {
-                    player.points = points;
-                }
-
-                if next_turn.is_some() {
-                    state.turn = (state.turn + 1) % self.players.len();
-                }
-
-                if state.game_over {
-                    state.points_type = match state.points_type {
-                        ScoreType::Time {
-                            started_at: Some(_),
-                        } => ScoreType::Time { started_at: None },
-                        _ => state.points_type,
-                    };
-                }
-
-                state
-            }
-            Action::NextTurn => {
-                if let (Some(first_pos), Some(second_pos)) = state.guess {
-                    state.guess = (None, None);
-                    state
-                        .cards
-                        .iter_mut()
-                        .enumerate()
-                        .filter(|(pos, _)| *pos == first_pos || *pos == second_pos)
-                        .for_each(|(_, card)| {
-                            card.flipped = false;
-                        });
-                };
-
-                state
-            }
-            Action::RestartTurn => {
-                match state.points_type {
-                    ScoreType::Hits { .. } => {
-                        for player in state.players.iter_mut() {
-                            player.points = 0;
-                        }
-                    }
-                    ScoreType::Time { .. } => {
-                        state.points_type = ScoreType::Time { started_at: None }
-                    }
-                }
-
-                state.reset()
-            }
-            Action::FlashCards(flip) => {
-                if state.game_started && flip {
-                    return self;
-                }
-
-                for card in state.cards.iter_mut() {
-                    card.flipped = flip;
-                }
-
-                state.game_started = true;
-                state.flip_all = flip;
-
-                if flip {
-                    state.next_action = Some(NextAction {
-                        action: Action::FlashCards(false),
-                        after_ms: 3000,
-                    });
-                } else {
-                    state.next_action = None;
-                }
-
-                state
-            }
-            Action::RestartGame => {
-                for player in state.players.iter_mut() {
-                    player.points = 0;
-                }
-
-                Game {
-                    turn: 0,
-                    points_type: match state.points_type {
-                        ScoreType::Time { .. } => ScoreType::Time { started_at: None },
-                        _ => state.points_type,
-                    },
-                    ..state.reset()
-                }
-            }
-        };
-
-        next.into()
-    }
-}
-
-fn get_cards(total: i32) -> Vec<Card> {
-    let mut rng = rand::thread_rng();
-
-    let mut cards = (1..=total)
-        .map(|value| {
-            let id = Uuid::new_v4().to_string();
-
-            Card {
-                id,
-                value: ((value as f32 / 2.0).ceil() as i32) - 1,
-                flipped: false,
-            }
-        })
-        .collect::<Vec<Card>>();
-
-    cards.shuffle(&mut rng);
-    cards.shuffle(&mut rng);
-
-    cards
+    rules: local::Game,
 }
 
 impl Game {
-    fn default(theme: &'static Theme) -> Self {
+    /// For 1 to `local::MAX_PLAYERS` names.
+    pub fn new(names: Vec<String>, mode: Mode, theme: &'static Theme) -> Self {
         Self {
-            id: Uuid::new_v4().to_string(),
-            game_started: false,
-            game_over: false,
-            points_type: ScoreType::Hits { point_per_hit: 1 },
-            mode: GameMode::SinglePlayer,
-            guess: (None, None),
-            players: vec![Player::new("Jogador 1")],
-            turn: 0,
-            cards: get_cards(theme.cards_count()),
             theme,
-            next_action: None,
-            flip_all: false,
-            correct_guess: None,
+            rules: local::Game::new(names, mode, theme.pairs as usize, new_seed()),
         }
     }
+}
 
-    pub fn reset(&mut self) -> Self {
-        Self {
-            id: Uuid::new_v4().to_string(),
-            game_started: false,
-            game_over: false,
-            guess: (None, None),
-            cards: get_cards(self.theme.cards_count()),
-            flip_all: false,
-            ..self.clone()
-        }
-    }
+impl Deref for Game {
+    type Target = local::Game;
 
-    pub fn with_single_player_points(theme: &'static Theme) -> Self {
-        Self {
-            points_type: ScoreType::Hits { point_per_hit: 1 },
-            mode: GameMode::SinglePlayer,
-            players: vec![Player::new("Jogador 1")],
-            ..Self::default(theme)
-        }
+    fn deref(&self) -> &Self::Target {
+        &self.rules
     }
+}
 
-    pub fn with_single_player_time(theme: &'static Theme) -> Self {
-        Self {
-            points_type: ScoreType::Time { started_at: None },
-            mode: GameMode::SinglePlayer,
-            players: vec![Player::new("Jogador 1")],
-            ..Self::default(theme)
-        }
-    }
+impl Reducible for Game {
+    type Action = local::Action;
 
-    pub fn with_multi_player_points(theme: &'static Theme) -> Self {
-        Self {
-            points_type: ScoreType::Hits { point_per_hit: 1 },
-            mode: GameMode::MultiPlayer,
-            players: vec![Player::new("Jogador 1"), Player::new("Jogador 2")],
-            ..Self::default(theme)
+    fn reduce(self: Rc<Self>, action: Self::Action) -> Rc<Self> {
+        match self.rules.act(action, now(), new_seed()) {
+            Some(rules) => Rc::new(Self {
+                theme: self.theme,
+                rules,
+            }),
+            None => self,
         }
     }
+}
 
-    pub fn with_multi_player_time(theme: &'static Theme) -> Self {
-        Self {
-            points_type: ScoreType::Time { started_at: None },
-            players: vec![Player::new("Jogador 1"), Player::new("Jogador 2")],
-            mode: GameMode::MultiPlayer,
-            ..Self::default(theme)
-        }
-    }
+pub fn now() -> i64 {
+    js_sys::Date::now() as i64
+}
+
+fn new_seed() -> Seed {
+    let mut seed = Seed::default();
+    getrandom(&mut seed).expect("the browser has a random source");
+    seed
 }

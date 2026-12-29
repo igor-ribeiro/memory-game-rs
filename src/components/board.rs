@@ -1,11 +1,9 @@
-use crate::{
-    components::{
-        card::Card,
-        game_provider::GameContext,
-        game_setup::{context::GameSetupContext, provider::use_game_setup},
-    },
-    game::Action,
+use crate::components::{
+    card::Card,
+    game_provider::GameContext,
+    game_setup::{context::GameSetupContext, provider::use_game_setup},
 };
+use rules::local::Action;
 use web_sys::HtmlImageElement;
 use yew::prelude::*;
 
@@ -30,7 +28,7 @@ pub fn board() -> Html {
         theme,
     );
 
-    let board = game.cards.iter().enumerate().map(|(position, card)| {
+    let board = game.cards().enumerate().map(|(position, card)| {
         let on_flip = {
             let game = game.clone();
             Callback::from(move |pos: usize| game.dispatch(Action::FlipCard(pos)))
@@ -44,12 +42,12 @@ pub fn board() -> Html {
 
         html! {
             <Card
-                key={card.id.to_string()}
-                card={card.clone()}
+                key={format!("{}-{position}", game.shuffles)}
+                card={card}
                 {on_flip}
                 {position}
                 style={style}
-                front_style={theme.card_style(card.value)}
+                front_style={theme.card_style(card.value as i32)}
             />
         }
     });
@@ -78,7 +76,7 @@ pub fn board() -> Html {
     let on_flash_cards = {
         let game = game.clone();
         move |_| {
-            game.dispatch(Action::FlashCards(true));
+            game.dispatch(Action::FlashCards);
         }
     };
 
@@ -90,8 +88,8 @@ pub fn board() -> Html {
                 <div
                     class="grid"
                     style={style}
-                    data-game-over={game.game_over.to_string()}
-                    key={game.game_over.to_string()}
+                    data-game-over={game.board_done.to_string()}
+                    key={game.board_done.to_string()}
                 >
                     {for board}
                 </div>
@@ -107,11 +105,11 @@ pub fn board() -> Html {
                         <button class="-btn" onclick={on_restart_game}>
                             {"Recomeçar Jogo"}
                         </button>
-                        <button class="-btn" onclick={on_flash_cards} disabled={game.game_started}>
+                        <button class="-btn" onclick={on_flash_cards} disabled={game.started}>
                             {"Mostrar cartas"}
                         </button>
                         <button class="-btn" onclick={on_restart_turn}>
-                            {if game.game_over {
+                            {if game.board_done {
                                 "Continuar"
                             } else {
                                 "Recomeçar"

@@ -1,9 +1,10 @@
 use crate::{
     components::game_setup::{context::GameSetupContext, provider::use_game_setup},
-    game::{Game, GameMode, ScoreType, Sound},
+    game::{now, Game, GameMode, Sound},
     utils::play_sound,
 };
 use log::info;
+use rules::local::Action;
 use wasm_bindgen::{prelude::Closure, JsCast};
 use web_sys::window;
 use yew::prelude::*;
@@ -19,36 +20,33 @@ pub struct Props {
 pub fn game_provider(Props { children }: &Props) -> Html {
     let GameSetupContext { setup, .. } = use_game_setup();
 
-    let game = use_reducer(|| match setup.score_type {
-        Some(ScoreType::Hits { .. }) => match setup.game_mode {
-            Some(GameMode::SinglePlayer) => {
-                Game::with_single_player_points(setup.theme.unwrap())
-            }
-            Some(GameMode::MultiPlayer) => Game::with_multi_player_points(setup.theme.unwrap()),
-            None => unreachable!("Invalid game mode"),
-        },
-        Some(ScoreType::Time { .. }) => match setup.game_mode {
-            Some(GameMode::SinglePlayer) => Game::with_single_player_time(setup.theme.unwrap()),
-            Some(GameMode::MultiPlayer) => Game::with_multi_player_time(setup.theme.unwrap()),
-            None => unreachable!("Invalid game mode"),
-        },
-        None => unreachable!("Invalid score type"),
+    let game = use_reducer(|| {
+        let players = match setup.game_mode.expect("a game mode") {
+            GameMode::SinglePlayer => 1,
+            GameMode::MultiPlayer => 2,
+        };
+
+        Game::new(
+            (1..=players).map(|n| format!("Jogador {n}")).collect(),
+            setup.mode.expect("a score type"),
+            setup.theme.expect("a theme"),
+        )
     });
 
     let dispatcher = game.dispatcher();
 
-    info!("{:?}", game.game_started);
+    info!("{:?}", game.started);
 
     use_effect_with_deps(
         |_| {
             play_sound(Sound::Start);
         },
-        game.id.clone(),
+        game.shuffles,
     );
 
     use_effect_with_deps(
-        |correct_guess| {
-            if let Some(correct_guess) = correct_guess {
+        |last_guess| {
+            if let Some(correct_guess) = last_guess {
                 play_sound(if *correct_guess {
                     Sound::Success
                 } else {
@@ -56,28 +54,28 @@ pub fn game_provider(Props { children }: &Props) -> Html {
                 });
             }
         },
-        game.correct_guess,
+        game.last_guess,
     );
 
     use_effect_with_deps(
-        move |next_action| {
-            let timeout = next_action.clone().map(|next_action| {
+        move |time_up_at| {
+            let timeout = time_up_at.map(|time_up_at| {
                 let callback = Closure::<dyn Fn()>::new(move || {
-                    dispatcher.dispatch(next_action.action.clone());
+                    dispatcher.dispatch(Action::TimeUp);
                 });
 
                 let id = window()
                     .unwrap()
                     .set_timeout_with_callback_and_timeout_and_arguments_0(
                         callback.as_ref().unchecked_ref(),
-                        next_action.after_ms,
+                        (time_up_at - now()) as i32,
                     )
                     .unwrap();
 
                 (id, callback)
             });
 
-            // Runs when the action changes and when leaving the game. The callback
+            // Runs when the time changes and when leaving the game. The callback
             // has to live until here, the timer can't outlive it.
             move || {
                 if let Some((id, _callback)) = timeout {
@@ -85,7 +83,7 @@ pub fn game_provider(Props { children }: &Props) -> Html {
                 }
             }
         },
-        game.next_action.clone(),
+        game.time_up_at(),
     );
 
     html! {
