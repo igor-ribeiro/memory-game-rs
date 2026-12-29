@@ -6,13 +6,20 @@ edition = "2021"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [workspace]
-members = ["rules"]
+members = ["rules", "server"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
 
 [dependencies]
 gloo-timers = "0.2"
 log = "0.4.6"
 getrandom = { version = "0.2", features = ["js"] }
 wasm-bindgen = "0.2.88"
+wasm-bindgen-futures = "0.4"
 wasm-logger = "0.2.0"
 web-sys = { version = "0.3.61", features = [
   "CustomEventInit",
@@ -32,6 +39,8 @@ web-sys = { version = "0.3.61", features = [
 yew = { version = "0.20.0", features = ["csr"] }
 js-sys = "0.3"
 rules = { path = "rules" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [build-dependencies]
 imagesize = "0.13"

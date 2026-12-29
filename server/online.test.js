@@ -1,0 +1,141 @@
+// Two real clients of the library, against the real Worker on this computer.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createTestHarness } from "wrangler";
+
+globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+globalThis.window = new EventTarget();
+const { connect, newRoom } = await import("@ribeirolabs/multiplayer/client");
+
+const harness = createTestHarness({
+  workers: [{ configPath: new URL("./wrangler.jsonc", import.meta.url).pathname }],
+});
+let server;
+before(async () => { server = (await harness.listen()).url.href; });
+after(() => harness.close());
+
+async function until(check, what) {
+  const end = Date.now() + 15_000;
+  while (!check()) {
+    if (Date.now() > end) assert.fail(`never happened: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+async function start(mode, pairs) {
+  const { code } = await newRoom(server);
+  const enter = (name) => connect({ server, code, name, gameVersion: 1 });
+  const ana = enter("Ana");
+  const bia = enter("Bia");
+  const both = [ana, bia];
+  await until(() => both.every((p) => p.state().room?.seats.length === 2), "both in");
+  const creator = both.find((p) => p.state().room.creator === p.state().room.you);
+  creator.send({ type: "setup", mode, theme: "animals", pairs });
+  await until(() => both.every((p) => p.state().view.setup?.theme === "animals"), "both see the choice");
+  creator.send({ type: "start" });
+  await until(() => both.every((p) => p.state().view.phase === "playing"), "started");
+  return both;
+}
+const me = (p) => p.state().view.people.find(({ id }) => id === p.state().room.you);
+
+/** Turns a card, and waits to see it. */
+async function flip(player, card, trips) {
+  const sent = performance.now();
+  player.send({ type: "flip", card });
+  await until(() => player.state().view.cards[card] !== null, `card ${card} shown`);
+  trips?.push(performance.now() - sent);
+  return player.state().view.cards[card];
+}
+
+test("points: in turns, on one board, to the end", async () => {
+  const [ana, bia] = await start("points", 4);
+  const known = new Map(); // what everyone has seen
+  const whose = () => [ana, bia].find((p) => p.state().room.you === p.state().view.turn);
+  const other = (p) => (p === ana ? bia : ana);
+
+  const waiting = other(whose());
+  waiting.send({ type: "flip", card: 0 });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.ok(waiting.state().view.cards.every((card) => card === null), "not their turn");
+
+  while (ana.state().view.phase === "playing") {
+    const player = whose();
+    const { found, turn, people } = player.state().view;
+    const open = found.flatMap((done, card) => (done ? [] : [card]));
+    const first = open.find((card) => !known.has(card)) ?? open[0];
+    // The wrong pair may still be up: wait, so that seeing a card is news
+    await until(() => player.state().view.cards.every((v, i) => v === null || found[i]), "hidden");
+    known.set(first, await flip(player, first));
+    await until(() => other(player).state().view.cards[first] === known.get(first), "both see it");
+    const twin = open.find((card) => card !== first && known.get(card) === known.get(first));
+    const second = twin ?? open.find((card) => card !== first && !known.has(card)) ?? open.find((card) => card !== first);
+    player.send({ type: "flip", card: second });
+    const total = people.reduce((sum, person) => sum + person.points, 0);
+    await until(() => {
+      const now = player.state().view;
+      return now.turn !== turn || now.people.reduce((sum, p) => sum + p.points, 0) > total;
+    }, "the pair is judged");
+    known.set(second, player.state().view.cards[second] ?? known.get(second));
+  }
+  await until(() => bia.state().view.phase === "over", "over for both");
+  const { people, winners } = bia.state().view;
+  assert.equal(people[0].points + people[1].points, 4);
+  assert.ok(winners.length >= 1);
+  ana.close(); bia.close();
+});
+
+test("time: both at once, on the same deck, the faster one wins", async () => {
+  const [ana, bia] = await start("time", 6);
+  await until(() => Date.now() + ana.state().clockOffset > ana.state().view.startsAt + 50, "countdown");
+
+  const trips = [];
+  const decks = [new Map(), new Map()];
+  async function run(player, deck, thinking) {
+    const cards = player.state().view.cards.length;
+    for (let first = 0; first < cards; first++) {
+      if (player.state().view.phase === "over") return;
+      if (player.state().view.found[first]) continue;
+      for (let second = first + 1; second < cards; second++) {
+        const { found, phase } = player.state().view;
+        if (phase === "over") return;
+        if (found[first] || found[second]) continue;
+        if (deck.has(first) && deck.has(second) && deck.get(first) !== deck.get(second)) continue;
+        await until(() => player.state().view.cards.every((v, i) => v === null || found[i]), "hidden");
+        deck.set(first, await flip(player, first, trips));
+        deck.set(second, await flip(player, second, trips));
+        await new Promise((resolve) => setTimeout(resolve, thinking));
+      }
+    }
+  }
+  // Bia may be waiting for a card when Ana ends the race
+  run(bia, decks[1], 150).catch(() => {});
+  await run(ana, decks[0], 0);
+  await until(() => [ana, bia].every((p) => p.state().view.phase === "over"), "over for both");
+
+  assert.ok(decks[1].size > 2);
+  for (const [card, value] of decks[1]) assert.equal(value, decks[0].get(card), "the same card positions");
+  const { winners } = ana.state().view;
+  assert.deepEqual(winners, [me(ana).id]);
+  assert.ok(me(ana).finishedMs > 0);
+  assert.equal(me(bia).finishedMs, null);
+  const before = bia.state().view.cards;
+  bia.send({ type: "flip", card: before.indexOf(null) });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual(bia.state().view.found.filter(Boolean).length, me(bia).pairsFound * 2);
+  assert.ok(bia.state().view.cards.filter(Boolean).length <= before.filter(Boolean).length, "no more flips");
+  trips.sort((a, b) => a - b);
+  console.log(`time: ${me(ana).finishedMs} ms, with ${me(bia).pairsFound} of 6 pairs for the other. A flip there and back, on this computer: ${trips[trips.length >> 1].toFixed(1)} ms`);
+  ana.close(); bia.close();
+});
+
+test("nonsense from a client is refused, and the room goes on", async () => {
+  const [ana, bia] = await start("points", 2);
+  const turn = [ana, bia].find((p) => p.state().room.you === p.state().view.turn);
+  for (const action of [undefined, 7, { type: "flip", card: -1 }, { type: "flip", card: "0" }, { type: "win" }]) {
+    turn.send({ type: "flip", card: 999 }); // clears the last problem, does nothing
+    turn.send(action);
+    await until(() => turn.state().problem === "bad-message", JSON.stringify(action));
+  }
+  await flip(turn, 0);
+  ana.close(); bia.close();
+});

@@ -1,17 +1,23 @@
-.PHONY: build test dev-all dev-game dev-css dev-frontend dev-admin
+.PHONY: build js test dev-all dev-game dev-css dev-frontend dev-server dev-admin
 
 TAILWIND = npx tailwindcss --postcss -c ./tailwind.config.js -i ./input.scss -o ./.css/output.css
 
-build:
+# The multiplayer client that src/online.rs imports
+JS = npx esbuild @ribeirolabs/multiplayer/client --bundle --minify --format=esm --outfile=.js/multiplayer.js --log-level=warning
+
+build: js
 	NODE_ENV=production $(TAILWIND) --minify
 	trunk build --public-url memory-game-rs
 
-test:
+js:
+	$(JS)
+
+test: js
 	cargo test --workspace
 
 # All dev targets are long-running watchers, so run them in parallel
 dev-all:
-	$(MAKE) -j3 dev-css dev-frontend dev-admin
+	$(MAKE) -j4 dev-css dev-frontend dev-server dev-admin
 
 dev-game:
 	$(MAKE) -j2 dev-css dev-frontend
@@ -19,8 +25,12 @@ dev-game:
 dev-css:
 	$(TAILWIND) -w
 
-dev-frontend:
-	trunk --config Trunk.dev.toml serve --port 8080
+dev-frontend: js
+	ONLINE_SERVER=http://localhost:8791 trunk --config Trunk.dev.toml serve --port 8080
+
+# The online rooms, on this computer. Needs Node 22.19 or newer
+dev-server:
+	cd server && pnpm run dev
 
 dev-admin:
 	cd admin && pnpm run dev

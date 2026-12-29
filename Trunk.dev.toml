@@ -1,2 +1,2 @@
 [watch]
-ignore = ["node_modules", "pnpm-lock.yaml", "admin"]
+ignore = ["node_modules", "pnpm-lock.yaml", "admin", "server"]

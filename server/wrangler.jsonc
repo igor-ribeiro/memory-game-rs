@@ -1,0 +1,31 @@
+{
+  // The rooms for online play. Locally: `make dev-server`, with no account
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "memory-game",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+
+  "build": {
+    "command": "cargo build --release --target wasm32-unknown-unknown -p room",
+    "watch_dir": ["src", "../rules/src"],
+  },
+  // Fixed: `make dev-frontend` tells the game to use this port
+  "dev": { "port": 8791 },
+
+  // One object per room. SQLite storage is the kind the free plan has
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+
+  // Per address, and friends on one Wi-Fi share one. An account's Workers
+  // share a namespace, so no other may use these numbers
+  "ratelimits": [
+    { "name": "CREATES", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "LOOKUPS", "namespace_id": "3002", "simple": { "limit": 60, "period": 60 } },
+  ],
+
+  // The game's site. `make dev-server` allows any
+  "vars": { "ALLOWED_ORIGINS": "https://igor-ribeiro.github.io" },
+}

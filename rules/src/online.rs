@@ -1,4 +1,4 @@
-//! A room of `@ribeirolabs/multiplayer`. Not used by the app yet.
+//! A room of `@ribeirolabs/multiplayer`. `server/` runs it, the app draws its views.
 //! Everything here travels or is saved as JSON.
 
 use crate::{
@@ -8,9 +8,12 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Raise it when `State`, `Action` or `View` changes. Rooms open at that moment end.
+pub const VERSION: u32 = 1;
 /// So that everyone's race starts together, whatever their connection.
 const COUNTDOWN_MS: i64 = 3000;
 const PAIRS: std::ops::RangeInclusive<usize> = 2..=50;
+const THEME_ID_MAX: usize = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,16 +56,32 @@ pub struct Finish {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct State {
     phase: Phase,
-    people: Vec<Person>, // in turn order
-    deck: Vec<usize>,    // never leaves the server
+    setup: Option<Setup>,  // for the next match
+    played: Option<Setup>, // what is on the board
+    people: Vec<Person>,   // in turn order
+    deck: Vec<usize>,      // never leaves the server
     play: Option<Play>,
+}
+
+/// What the creator chose to play.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Setup {
+    pub mode: Mode,
+    pub theme: String,
+    pub pairs: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Action {
-    Start { mode: Mode, pairs: usize },
-    Flip { card: usize },
+    /// The creator, outside a match.
+    Setup(Setup),
+    /// The creator, outside a match.
+    Start,
+    Flip {
+        card: usize,
+    },
+    /// The creator, after a match: to the lobby.
     Again,
 }
 
@@ -92,35 +111,46 @@ pub enum Outcome {
     Ignored,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonView {
-    id: String,
-    name: String,
-    away: bool,
-    playing: bool,
-    points: u32,
-    pairs_found: usize,
-    finished_ms: Option<i64>,
+    pub id: String,
+    pub name: String,
+    pub away: bool,
+    /// `false`: watching this match.
+    pub playing: bool,
+    pub points: u32,
+    pub pairs_found: usize,
+    /// Time mode: the winner's time. The race ends there, so nobody else has one.
+    pub finished_ms: Option<i64>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
-    phase: Phase,
-    mode: Option<Mode>,
-    people: Vec<PersonView>,
-    turn: Option<String>,
-    starts_at: Option<i64>,
-    cards: Vec<Option<usize>>, // None: face down
-    found: Vec<bool>,
-    winners: Vec<String>, // more than one: a draw
+    pub phase: Phase,
+    /// Chosen for the next match. `None` until the creator chooses.
+    pub setup: Option<Setup>,
+    /// What the cards on the board are from. `None` in the lobby.
+    pub played: Option<Setup>,
+    pub people: Vec<PersonView>, // in turn order
+    /// Points mode: whose turn it is.
+    pub turn: Option<String>,
+    /// Time mode: when the race begins, on the server's clock.
+    pub starts_at: Option<i64>,
+    /// `None`: face down. In time mode, this player's own board.
+    pub cards: Vec<Option<usize>>,
+    pub found: Vec<bool>,
+    /// Ids, after the match. More than one is a draw.
+    pub winners: Vec<String>,
 }
 
 impl State {
     pub fn new() -> Self {
         Self {
             phase: Phase::Lobby,
+            setup: None,
+            played: None,
             people: vec![],
             deck: vec![],
             play: None,
@@ -138,14 +168,24 @@ impl State {
     pub fn act(&self, action: Action, from: &Seat, now: i64, seed: Seed) -> Outcome {
         let mut next = self.clone();
         match action {
-            Action::Start { mode, pairs } => {
-                if !from.is_creator || self.phase != Phase::Lobby || !PAIRS.contains(&pairs) {
+            Action::Setup(setup) => {
+                let valid = PAIRS.contains(&setup.pairs) && setup.theme.len() <= THEME_ID_MAX;
+                if !from.is_creator || self.phase == Phase::Playing || !valid {
                     return Outcome::Ignored;
                 }
+                next.setup = Some(setup);
+            }
+            Action::Start => {
+                if !from.is_creator || self.phase == Phase::Playing {
+                    return Outcome::Ignored;
+                }
+                let Some(setup) = &self.setup else {
+                    return Outcome::Ignored;
+                };
                 if self.people.iter().filter(|person| !person.away).count() < 2 {
                     return Outcome::Refused("too-few-players");
                 }
-                next.start(mode, pairs, now, seed);
+                next.start(setup.clone(), now, seed);
             }
             Action::Flip { card } => {
                 if self.phase != Phase::Playing || !next.flip(card, &from.id, now) {
@@ -264,10 +304,8 @@ impl State {
         });
         View {
             phase: self.phase,
-            mode: self.play.as_ref().map(|play| match play {
-                Play::Points { .. } => Mode::Points,
-                Play::Time { .. } => Mode::Time,
-            }),
+            setup: self.setup.clone(),
+            played: self.played.clone(),
             people: people.collect(),
             turn: match &self.play {
                 Some(Play::Points { turn, .. }) if self.phase == Phase::Playing => turn.clone(),
@@ -298,19 +336,19 @@ impl State {
         }
     }
 
-    fn start(&mut self, mode: Mode, pairs: usize, now: i64, seed: Seed) {
+    fn start(&mut self, setup: Setup, now: i64, seed: Seed) {
         for person in &mut self.people {
             person.playing = !person.away;
         }
         self.phase = Phase::Playing;
-        self.deck = deck(pairs, seed);
+        self.deck = deck(setup.pairs, seed);
         let board = Board::new(self.deck.len());
         let ids: Vec<String> = self
             .players()
             .iter()
             .map(|person| person.id.clone())
             .collect();
-        self.play = Some(match mode {
+        self.play = Some(match setup.mode {
             Mode::Points => Play::Points {
                 board,
                 turn: ids.first().cloned(),
@@ -322,6 +360,7 @@ impl State {
                 finished: None,
             },
         });
+        self.played = Some(setup);
     }
 
     /// False when nothing happened.
@@ -412,6 +451,7 @@ impl State {
     fn to_lobby(&mut self) {
         self.phase = Phase::Lobby;
         self.play = None;
+        self.played = None;
         self.deck.clear();
         for person in &mut self.people {
             person.playing = true;
@@ -464,9 +504,15 @@ mod tests {
             name: format!("name {id}"),
         }))
     }
+    fn choose(state: &State, by: &str, mode: Mode, pairs: usize) -> Outcome {
+        let theme = "animals".into();
+        let setup = Setup { mode, theme, pairs };
+        state.act(Action::Setup(setup), &seat(by), 0, SEED)
+    }
     fn started(mode: Mode) -> State {
         let state = joined(&joined(&State::new(), "1"), "2");
-        next(state.act(Action::Start { mode, pairs: 3 }, &seat("1"), 0, SEED))
+        let state = next(choose(&state, "1", mode, 3));
+        next(state.act(Action::Start, &seat("1"), 0, SEED))
     }
     fn flip(state: &State, by: &str, card: usize, now: i64) -> Outcome {
         state.act(Action::Flip { card }, &seat(by), now, SEED)
@@ -550,6 +596,29 @@ mod tests {
                 assert!(!serde_json::to_string(&view).unwrap().contains("deck"));
             }
         }
+    }
+
+    #[test]
+    fn the_creator_chooses_outside_a_match_and_everyone_sees_it() {
+        let lobby = joined(&joined(&State::new(), "1"), "2");
+        let start = |state: &State| state.act(Action::Start, &seat("1"), 0, SEED);
+        assert_eq!(start(&lobby), Outcome::Ignored); // nothing chosen
+        assert_eq!(choose(&lobby, "2", Mode::Time, 3), Outcome::Ignored);
+        assert_eq!(choose(&lobby, "1", Mode::Time, 1000), Outcome::Ignored);
+
+        let lobby = next(choose(&lobby, "1", Mode::Points, 3));
+        assert_eq!(lobby.view(&seat("2")).setup.unwrap().theme, "animals");
+        let playing = next(start(&lobby));
+        assert_eq!(choose(&playing, "1", Mode::Time, 4), Outcome::Ignored);
+
+        // A rematch, straight from the results
+        let over = solve(playing, "1", 0);
+        let chosen = next(choose(&over, "1", Mode::Time, 4));
+        let view = chosen.view(&seat("2"));
+        assert_eq!((view.played.unwrap().pairs, view.cards.len()), (3, 6));
+        let again = next(start(&chosen)).view(&seat("2"));
+        assert_eq!((again.phase, again.cards.len()), (Phase::Playing, 8));
+        assert!(again.winners.is_empty());
     }
 
     #[test]
