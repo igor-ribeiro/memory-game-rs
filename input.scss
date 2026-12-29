@@ -18,6 +18,7 @@
 html,
 body {
   min-height: 100%;
+  touch-action: manipulation; /* no zoom on a double tap; pinching still works */
 }
 
 body {
