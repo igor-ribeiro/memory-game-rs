@@ -73,6 +73,7 @@ function saved({ names, theme = 'animals', pairs = 20, found, up = {}, turn = 0 
 /** A screenshot of the game. Only the themes with our own drawings are shown. */
 async function shoot({ width, height, scale = 2, game, wait, lobby }) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, locale: 'pt-BR', reducedMotion: 'reduce' });
+  await context.addInitScript(() => localStorage.setItem('memory-game:language', 'pt'));
   if (game) await context.addInitScript((game) => localStorage.setItem('memory-game:game', game), game);
   const page = await context.newPage();
   page.on('pageerror', (error) => console.error(error.message));
@@ -97,7 +98,7 @@ const playing = saved({ names, found, up: { 12: FOX }, turn: 0 });
 const board = await shoot({ width: 1280, height: 800, game: playing, wait: '.board' });
 const phone = { width: 390, height: 844 };
 const phonePlaying = await shoot({ ...phone, game: playing, wait: '.board' });
-const phoneLobby = await shoot({ ...phone, wait: '.lobby', lobby: (page) => page.locator('.segments button').nth(1).click() });
+const phoneLobby = await shoot({ ...phone, wait: '.lobby', lobby: (page) => page.locator('.lobby-setup .segments button').nth(1).click() });
 const everyCard = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i, [i % 20, [0, 1, 0, 2, 0][i % 5]]]));
 const phoneResult = await shoot({ ...phone, game: saved({ names, found: everyCard }), wait: '.results-panel' });
 
