@@ -4,7 +4,6 @@ use crate::{
     utils::play_sound,
 };
 use log::info;
-use std::borrow::BorrowMut;
 use wasm_bindgen::{prelude::Closure, JsCast};
 use web_sys::window;
 use yew::prelude::*;
@@ -36,9 +35,6 @@ pub fn game_provider(Props { children }: &Props) -> Html {
         None => unreachable!("Invalid score type"),
     });
 
-    let mut timeout_id = use_mut_ref::<Option<i32>, _>(|| None);
-    let mut timeout_callback = use_mut_ref::<Option<Closure<dyn Fn()>>, _>(|| None);
-
     let dispatcher = game.dispatcher();
 
     info!("{:?}", game.game_started);
@@ -65,36 +61,28 @@ pub fn game_provider(Props { children }: &Props) -> Html {
 
     use_effect_with_deps(
         move |next_action| {
-            let window = window().unwrap();
-            let timeout = timeout_id.as_ref().borrow().to_owned();
-
-            if let Some(next_action) = next_action {
-                if let Some(id) = timeout {
-                    window.clear_timeout_with_handle(id);
-                }
-
-                let next_action = next_action.clone();
-
+            let timeout = next_action.clone().map(|next_action| {
                 let callback = Closure::<dyn Fn()>::new(move || {
                     dispatcher.dispatch(next_action.action.clone());
                 });
 
-                timeout_callback.borrow_mut().replace(Some(callback));
-
-                let new_timeout_id = window
+                let id = window()
+                    .unwrap()
                     .set_timeout_with_callback_and_timeout_and_arguments_0(
-                        timeout_callback
-                            .as_ref()
-                            .borrow()
-                            .as_ref()
-                            .unwrap()
-                            .as_ref()
-                            .unchecked_ref(),
+                        callback.as_ref().unchecked_ref(),
                         next_action.after_ms,
                     )
                     .unwrap();
 
-                timeout_id.borrow_mut().replace(Some(new_timeout_id));
+                (id, callback)
+            });
+
+            // Runs when the action changes and when leaving the game. The callback
+            // has to live until here, the timer can't outlive it.
+            move || {
+                if let Some((id, _callback)) = timeout {
+                    window().unwrap().clear_timeout_with_handle(id);
+                }
             }
         },
         game.next_action.clone(),
