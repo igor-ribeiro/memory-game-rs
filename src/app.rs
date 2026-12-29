@@ -11,7 +11,6 @@ use crate::{
         names_dialog::{default_name, NamesDialog},
         online_enter::OnlineEnter,
         online_room::OnlineRoom,
-        sounds::Sounds,
         theme_picker::ThemePicker,
     },
     link::{self, code_in_address},
@@ -118,7 +117,7 @@ pub fn app() -> Html {
         (),
     );
 
-    let content = if let Screen::OnlineEnter { code, problem } = &*screen {
+    if let Screen::OnlineEnter { code, problem } = &*screen {
         html! {
             <OnlineEnter
                 code={code.clone()}
@@ -203,12 +202,5 @@ pub fn app() -> Html {
                 }
             </>
         }
-    };
-
-    html! {
-        <>
-            <Sounds />
-            {content}
-        </>
     }
 }

@@ -11,6 +11,7 @@ use crate::{
         theme_picker::ThemePicker,
         ui::{avatar, clock, count, faces, icon, join_names, Icon, ThemeButton},
     },
+    effects::{use_outcome, Outcome},
     game::Game,
     storage::{load_record, save_record},
     theme::{Theme, THEMES},
@@ -43,6 +44,14 @@ pub fn results(props: &Props) -> Html {
     let theme = game.theme;
     let winners = game.winners();
     let draw = winners.len() > 1;
+
+    use_outcome(if draw {
+        Outcome::Draw
+    } else if alone && old_record.is_some_and(|old| solo_score(&game) < old) {
+        Outcome::Record
+    } else {
+        Outcome::Win
+    });
 
     let (heading, subtitle, scores) = if alone {
         solo(&game, *old_record)

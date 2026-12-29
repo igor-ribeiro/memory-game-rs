@@ -1,11 +1,11 @@
 mod app;
 mod components;
+mod effects;
 mod game;
 mod link;
 mod online;
 mod storage;
 mod theme;
-mod utils;
 
 use app::App;
 use yew::Renderer;

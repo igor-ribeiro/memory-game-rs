@@ -5,12 +5,6 @@ use yew::Reducible;
 
 use crate::theme::Theme;
 
-pub enum Sound {
-    Success,
-    Error,
-    Start,
-}
-
 /// The rules' game with what only the app needs: a theme, a clock and randomness.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Game {

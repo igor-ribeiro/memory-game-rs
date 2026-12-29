@@ -1,7 +1,6 @@
 use crate::{
-    game::{now, Game, Sound},
+    game::{now, Game},
     theme::Theme,
-    utils::play_sound,
 };
 use rules::{local::Action, Mode};
 use wasm_bindgen::{prelude::Closure, JsCast};
@@ -24,26 +23,6 @@ pub fn game_provider(props: &Props) -> Html {
     let game = use_reducer(|| Game::new(props.names.clone(), props.mode, props.theme));
 
     let dispatcher = game.dispatcher();
-
-    use_effect_with_deps(
-        |_| {
-            play_sound(Sound::Start);
-        },
-        game.shuffles,
-    );
-
-    use_effect_with_deps(
-        |last_guess| {
-            if let Some(correct_guess) = last_guess {
-                play_sound(if *correct_guess {
-                    Sound::Success
-                } else {
-                    Sound::Error
-                });
-            }
-        },
-        game.last_guess,
-    );
 
     use_effect_with_deps(
         move |time_up_at| {

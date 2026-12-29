@@ -8,6 +8,6 @@ pub mod online_match;
 pub mod online_results;
 pub mod online_room;
 pub mod results;
-pub mod sounds;
+pub mod sound_button;
 pub mod theme_picker;
 pub mod ui;

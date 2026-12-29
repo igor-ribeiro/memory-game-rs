@@ -7,8 +7,10 @@ use crate::{
         board::{Board, CardFace},
         game_provider::GameContext,
         results::Results,
+        sound_button::SoundButton,
         ui::{avatar, clock, icon, Dialog, Icon},
     },
+    effects::{use_effects, Snapshot},
     game::now,
     storage::load_record,
     theme::Theme,
@@ -50,6 +52,15 @@ pub fn game_screen(props: &Props) -> Html {
 
     let board_left = game.board_done && *board_left;
     let decided = !game.winners().is_empty();
+
+    use_effects(Some(Snapshot {
+        deal: game.shuffles,
+        up: game.cards().map(|card| card.flipped).collect(),
+        found: game.cards().map(|card| card.found).collect(),
+        // The rules pass the turn with the last pair: announced with the dialog.
+        turn: (!game.board_done || (board_left && !decided)).then_some(game.turn),
+        mine: true,
+    }));
 
     if board_left && decided {
         return html! {
@@ -103,7 +114,7 @@ pub fn game_screen(props: &Props) -> Html {
             stat(Icon::Redo, "Jogadas", html! { {player.attempts} }, "")
         };
 
-        html! { <>{first}{stat(Icon::Star, "Pares", html! { {pairs} }, "")}{for record}</> }
+        html! { <>{first}{stat(Icon::Star, "Pares", html! { <span data-score="">{pairs}</span> }, "")}{for record}</> }
     } else {
         game.players
             .iter()
@@ -128,7 +139,7 @@ pub fn game_screen(props: &Props) -> Html {
                         {avatar(&player.name, i)}
                         <span class="player-name">{&player.name}</span>
                         <span class="player-state">{state}</span>
-                        <span class="player-value">{value}</span>
+                        <span class="player-value" data-score={(playing && !timed).then_some("")}>{value}</span>
                     </li>
                 }
             })
@@ -181,6 +192,7 @@ pub fn game_screen(props: &Props) -> Html {
                 <button type="button" class="btn only-wide" onclick={restart.reform(|_| ())}>
                     {icon(Icon::Redo)}{"Recomeçar"}
                 </button>
+                <SoundButton class="only-wide" />
                 if !game.started {
                     {peek_button("Espiar", "only-compact")}
                 }
@@ -228,6 +240,7 @@ pub fn game_screen(props: &Props) -> Html {
                             {icon(Icon::Redo)}
                             <span>{"Recomeçar"}<small>{"Embaralha e zera o placar"}</small></span>
                         </button>
+                        <SoundButton class="menu-item" />
                         <button type="button" class="btn menu-item" onclick={leave}>
                             {icon(Icon::Home)}
                             <span>{"Voltar ao início"}<small>{"A partida atual se perde"}</small></span>

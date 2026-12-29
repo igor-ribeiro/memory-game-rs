@@ -3,7 +3,10 @@ use yew::prelude::*;
 
 use crate::{
     app::{Setup, Who},
-    components::ui::{count, faces, icon, Icon, ThemeButton},
+    components::{
+        sound_button::SoundButton,
+        ui::{count, faces, icon, Icon, ThemeButton},
+    },
     online,
     theme::{Theme, THEMES},
 };
@@ -67,6 +70,7 @@ pub fn lobby(props: &Props) -> Html {
             <header class="lobby-header">
                 <span class="logo" aria-hidden="true">{faces(&THEMES[0], 2)}</span>
                 <h1>{"Jogo da memória"}</h1>
+                <SoundButton icon_only=true />
             </header>
 
             <div class="lobby-hero">

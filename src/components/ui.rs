@@ -24,6 +24,8 @@ pub enum Icon {
     Redo,
     Search,
     Share,
+    SoundOff,
+    SoundOn,
     Star,
 }
 
@@ -55,6 +57,10 @@ pub fn icon(icon: Icon) -> Html {
         Icon::Redo => r#"<path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/>"#,
         Icon::Search => r#"<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>"#,
         Icon::Share => r#"<path d="M12 15V3M7 8l5-5 5 5M5 13v7h14v-7"/>"#,
+        Icon::SoundOff => r#"<path d="M4 9v6h4l5 4V5L8 9ZM17 10l4 4M21 10l-4 4"/>"#,
+        Icon::SoundOn => {
+            r#"<path d="M4 9v6h4l5 4V5L8 9ZM16.5 9.5a4 4 0 0 1 0 5M19 7a8 8 0 0 1 0 10"/>"#
+        }
         Icon::Star => {
             r#"<path d="m12 3 2.8 5.8 6.2.9-4.5 4.4 1 6.3-5.5-3-5.5 3 1-6.3L3 9.7l6.200-.9Z"/>"#
         }

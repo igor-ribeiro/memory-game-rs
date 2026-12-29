@@ -8,12 +8,13 @@ use crate::{
         game_screen::{Clock, BOARD_DONE_MS},
         online_results::OnlineResults,
         online_room::is_connected,
+        sound_button::SoundButton,
         ui::{avatar, clock, icon, Icon},
     },
-    game::{now, Sound},
+    effects::{use_countdown, use_effects, Snapshot},
+    game::now,
     online::Room,
     theme::Theme,
-    utils::play_sound,
 };
 
 #[derive(Properties, PartialEq)]
@@ -37,7 +38,6 @@ pub fn online_match(props: &Props) -> Html {
             move |over: &bool| {
                 if !*over {
                     board_left.set(false);
-                    play_sound(Sound::Start);
                 }
                 let timeout =
                     over.then(|| Timeout::new(BOARD_DONE_MS, move || board_left.set(true)));
@@ -48,14 +48,10 @@ pub fn online_match(props: &Props) -> Html {
     );
 
     let found = view.map_or(0, |view| view.found.iter().filter(|found| **found).count());
-    let last_found = use_mut_ref(|| found);
-    use_effect_with_deps(
-        move |found| {
-            if last_found.replace(*found) < *found {
-                play_sound(Sound::Success);
-            }
-        },
-        found,
+    let you = props.room.info.as_ref().map(|info| &info.you);
+    use_effects(
+        view.zip(you)
+            .and_then(|(view, you)| Snapshot::online(view, you)),
     );
 
     let (Some(info), Some(view), Some(played)) = (
@@ -130,7 +126,7 @@ pub fn online_match(props: &Props) -> Html {
                     {avatar(&person.name, i)}
                     <span class="player-name">{if you { "Você" } else { &person.name }}</span>
                     <span class="player-state">{state}</span>
-                    <span class="player-value">{person.pairs_found}</span>
+                    <span class="player-value" data-score={active.then_some("")}>{person.pairs_found}</span>
                     if race {
                         <span class="player-progress" aria-hidden="true">
                             <span style={format!("width: {}%", person.pairs_found * 100 / played.pairs)}></span>
@@ -180,6 +176,8 @@ pub fn online_match(props: &Props) -> Html {
                 <button type="button" class="btn" onclick={props.on_leave.reform(|_| ())}>
                     {icon(Icon::Back)}{"Sair"}
                 </button>
+                <SoundButton class="only-wide" />
+                <SoundButton icon_only=true class="only-compact" />
             </div>
             if let Some(starts_at) = starts_at {
                 <Countdown {starts_at} />
@@ -199,6 +197,7 @@ fn countdown(props: &CountdownProps) -> Html {
     let tick = use_force_update();
     let left = props.starts_at - now();
     let waiting = left > 0;
+    use_countdown((left.max(0) as u32).div_ceil(1000));
 
     use_effect_with_deps(
         move |waiting: &bool| {

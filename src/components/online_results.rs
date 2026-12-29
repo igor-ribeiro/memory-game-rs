@@ -10,6 +10,7 @@ use crate::{
         results::{theme_after, ResultsPage},
         ui::{avatar, clock, icon, join_names, Icon},
     },
+    effects::{use_outcome, Outcome},
     online::{Info, Room},
     theme::Theme,
 };
@@ -25,6 +26,8 @@ pub struct Props {
 #[function_component(OnlineResults)]
 pub fn online_results(props: &Props) -> Html {
     let room = &props.room;
+    use_outcome(outcome(room));
+
     let (Some(info), Some(view)) = (&room.info, &room.view) else {
         return html! {};
     };
@@ -133,6 +136,19 @@ pub fn online_results(props: &Props) -> Html {
                 </button>
             </div>
         </ResultsPage>
+    }
+}
+
+/// For this person. Whoever only watched celebrates the winner.
+fn outcome(room: &Room) -> Outcome {
+    let (Some(info), Some(view)) = (&room.info, &room.view) else {
+        return Outcome::Draw;
+    };
+    let played = view.people.iter().any(|p| p.id == info.you && p.playing);
+    match view.winners.as_slice() {
+        [winner] if !played || *winner == info.you => Outcome::Win,
+        winners if winners.len() > 1 => Outcome::Draw,
+        _ => Outcome::Loss,
     }
 }
 
