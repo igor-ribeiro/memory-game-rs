@@ -140,10 +140,10 @@ async function draw(body, { width, height, scale = 1, style = 'class="green"', c
 }
 
 const preview = await draw(
-  `<div class="band" style="top:140px;height:350px"></div>
+  `<div class="band" style="top:170px;height:270px"></div>
    <img class="screen" style="width:860px;left:570px;top:62px;transform:perspective(1500px) rotateY(-16deg) rotateX(5deg) rotate(3deg)" src="${pt.board}">
-   <h1 style="position:absolute;left:56px;top:222px;font-size:122px">Jogo da<br>Memória</h1>
-   ${card(FOX, 60, 68, -8, 128)}${card(FOX, 172, 60, 7, 128)}${card(LION, 1010, 440, 9, 165)}`,
+   <h1 style="position:absolute;left:56px;top:266px;font-size:122px">Memória</h1>
+   ${card(FOX, 60, 92, -8, 128)}${card(FOX, 172, 84, 7, 128)}${card(LION, 1010, 440, 9, 165)}`,
   { width: 1200, height: 630 },
 );
 write('public/link-preview.png', await preview.png({ palette: true, quality: 90 }).toBuffer());
@@ -152,9 +152,9 @@ const site = async (name, image) => write(`design/site/${name}.webp`, await imag
 const big = { width: 1200, height: 750, scale: 1280 / 1200 };
 
 const layer = { style: '', clear: true };
-for (const [end, title, { board, phonePlaying, phoneLobby, phoneResult }] of [['', 'Jogo da<br>Memória', pt], ['-en', 'Memory<br>Game', en]]) {
+for (const [end, title, { board, phonePlaying, phoneLobby, phoneResult }] of [['', 'Memória', pt], ['-en', 'Memory', en]]) {
   await site(`1${end}`, await draw(
-    `<h1 style="position:absolute;inset:252px 0 auto;font-size:152px;text-align:center">${title}</h1>
+    `<h1 style="position:absolute;inset:290px 0 auto;font-size:176px;text-align:center">${title}</h1>
      ${card(FOX, 70, 70, -12, 190)}${card(LION, 330, 36, 7)}${back(7, 640, 30, -6)}${card(COW, 905, 62, 12, 195)}
      ${card(FROG, 40, 330, 9, 160)}${card(ELEPHANT, 1010, 318, -8, 165)}
      ${back(12, 95, 545, -8, 165)}${card(MONKEY, 370, 570, 6, 158)}${card(OWL, 655, 575, -7, 158)}${card(FOX, 920, 520, 10, 190)}`,

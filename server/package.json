@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --var \"ALLOWED_ORIGINS:*\"",
+    "dev": "mkdir -p site && wrangler dev --var \"ALLOWED_ORIGINS:*\"",
     "typecheck": "tsc",
-    "test": "node --test"
+    "test": "mkdir -p site && node --test"
   },
   "dependencies": {
     "@ribeirolabs/multiplayer": "^0.2.1"

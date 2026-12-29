@@ -13,6 +13,13 @@
   // Fixed: `make dev-frontend` tells the game to use this port
   "dev": { "port": 8791 },
 
+  // The page and its rooms on one address. Only /api reaches the code, so everything else is free to serve.
+  // `make deploy` builds the page into `site`
+  "assets": { "directory": "site", "run_worker_first": ["/api/*"] },
+  "routes": [{ "pattern": "memory.ribeirolabs.games", "custom_domain": true }],
+  // Pages opened before the game had its own address still look for the rooms there
+  "workers_dev": true,
+
   // One object per room. SQLite storage is the kind the free plan has
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }],
@@ -26,6 +33,6 @@
     { "name": "LOOKUPS", "namespace_id": "3002", "simple": { "limit": 60, "period": 60 } },
   ],
 
-  // The game's site. `make dev-server` allows any
+  // The copy on GitHub Pages. `make dev-server` allows any
   "vars": { "ALLOWED_ORIGINS": "https://igor-ribeiro.github.io" },
 }

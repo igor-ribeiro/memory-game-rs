@@ -266,7 +266,7 @@ fn count(n: i64, one: &str, many: &str) -> String {
 static PT: Text = Text {
     lang: Lang::Pt,
     tag: "pt-BR",
-    title: "Jogo da memória",
+    title: "Memória",
     language: "Idioma",
 
     start: "Começar",
@@ -466,7 +466,7 @@ static PT: Text = Text {
 static EN: Text = Text {
     lang: Lang::En,
     tag: "en",
-    title: "Memory game",
+    title: "Memory",
     language: "Language",
 
     start: "Start",

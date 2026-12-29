@@ -48,7 +48,7 @@ jobs:
         run: make build
         env:
           # Turns on online play. Without it, the game shows nothing about it
-          ONLINE_SERVER: https://memory-game.apps-a15.workers.dev
+          ONLINE_SERVER: https://memory.ribeirolabs.games
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

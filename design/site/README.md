@@ -1,4 +1,4 @@
-# Jogo da Memória pictures for ribeirolabs.games
+# Memória pictures for ribeirolabs.games
 
 Drawn by `design/draw.mjs`, with the game's own cards and screenshots of it. The same script draws `public/icons/*.png` (from `favicon.svg`, which is written by hand) and `public/link-preview.png`.
 
@@ -6,7 +6,7 @@ Only Animais and Cores appear, because the other themes show characters and logo
 
 ## Files
 
-They go in `src/assets/jogos/jogo-da-memoria/` of the site, as they are. `1`, `2`, `3` and `tela` also have a version for the English pages, ending in `-en`.
+They go in `src/assets/jogos/memoria/` of the site, as they are. `1`, `2`, `3` and `tela` also have a version for the English pages, ending in `-en`.
 
 | File | Size | Use | Alt text (pt) | Alt text (en) |
 | --- | --- | --- | --- | --- |
