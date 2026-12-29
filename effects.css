@@ -74,8 +74,8 @@ canvas.effects {
   bottom: 4px;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: clamp(14px, 30%, 20px); /* of the card */
+  aspect-ratio: 1;
   border: 1.5px solid #2f6b48;
   border-radius: 50%;
   color: #1d4730;
@@ -109,10 +109,8 @@ canvas.effects {
 
 @media (max-width: 767px), (max-height: 560px) {
   .finder {
-    right: 3px;
-    bottom: 3px;
-    width: 17px;
-    height: 17px;
+    right: 2px;
+    bottom: 2px;
     font-size: 9.5px;
   }
 }
