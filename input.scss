@@ -1623,6 +1623,22 @@ dialog {
     }
   }
 
+  /* Thinner lines and less space between, so the cards are bigger. */
+  .board-cards {
+    --gap: 5px;
+  }
+
+  .card {
+    border-width: 2px;
+    border-radius: 10px;
+    box-shadow: 1px 2px 0 var(--ink);
+  }
+
+  .card-front,
+  .card-back {
+    border-radius: 8px;
+  }
+
   .card-back {
     font-size: 20px;
   }
@@ -1780,9 +1796,15 @@ dialog {
     font-size: 30px;
   }
 
+  /* Along the bottom edge, so it takes no line. */
   .player-progress {
-    height: 7px;
-    margin-top: 5px;
+    position: absolute;
+    inset: auto 0 0;
+    height: 4px;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
   }
 
   .sheet {
@@ -1946,7 +1968,8 @@ dialog {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    padding: 14px 12px 0;
+    gap: 6px;
+    padding: 8px 8px 0;
   }
 
   .game-tiles .only-wide {
@@ -1954,40 +1977,80 @@ dialog {
   }
 
   .board {
-    margin: 0 12px 0 10px;
+    margin: 0 8px 0 7px;
   }
 
+  .game-tiles .info {
+    border-width: 2px;
+  }
+
+  /* Everything about a player on one line. */
   .stat {
     display: flex;
-    flex-direction: column-reverse;
     align-items: center;
+    justify-content: space-between;
+    padding: 3px 10px;
+  }
+
+  .stat-value {
+    font-size: 19px;
   }
 
   .player {
-    grid-template: "avatar value" auto "name name" auto / 1fr 1fr;
-    column-gap: 7px;
-    padding: 6px 4px;
-    text-align: center;
-  }
+    position: relative;
+    grid-template: "avatar name value" auto / auto minmax(0, 1fr) auto;
+    column-gap: 5px;
+    padding: 3px 7px 3px 4px;
+    overflow: hidden;
 
-  .player .player-state {
-    display: none;
-  }
+    .avatar {
+      --size: 24px;
+    }
 
-  .player .avatar {
-    justify-self: end;
-  }
-
-  .player .player-value {
-    justify-self: start;
+    .player-state {
+      display: none;
+    }
   }
 
   .player-name {
-    font-size: 13px;
+    font-size: 14px;
   }
 
   .player-value {
-    font-size: 19px;
+    font-size: 18px;
+  }
+
+  .player:first-child:nth-last-child(n + 3) ~ .player,
+  .player:first-child:nth-last-child(n + 3) {
+    column-gap: 4px;
+    padding-right: 5px;
+
+    .player-name {
+      font-size: 13px;
+      letter-spacing: -0.03em;
+    }
+
+    .player-value {
+      font-size: 16px;
+    }
+  }
+
+  /* Four don't leave space for names: the initial and the color tell them apart. */
+  .player:first-child:nth-last-child(n + 4),
+  .player:first-child:nth-last-child(n + 4) ~ .player {
+    grid-template-columns: auto 1fr;
+    grid-template-areas: "avatar value";
+
+    .player-name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+
+    .player-value {
+      text-align: center;
+    }
   }
 
   .results-panel {
@@ -2089,6 +2152,20 @@ dialog {
 
 /* The smallest phones. */
 @media (max-width: 370px) {
+  .player:first-child:nth-last-child(n + 3) ~ .player,
+  .player:first-child:nth-last-child(n + 3) {
+    column-gap: 3px;
+    padding-inline: 3px;
+
+    .avatar {
+      --size: 21px;
+    }
+
+    .player-value {
+      font-size: 14px;
+    }
+  }
+
   .next-theme .hand {
     display: none;
   }
