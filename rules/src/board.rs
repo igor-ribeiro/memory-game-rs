@@ -22,8 +22,9 @@ pub struct Board {
     pub hide_at: Option<i64>,
     #[serde(default)]
     flashing: bool, // all cards are up
+    /// Too late to `flash`: a card was turned, or all were shown.
     #[serde(default)]
-    spied: bool, // `flash` was used
+    pub touched: bool,
 }
 
 pub enum Flip {
@@ -40,7 +41,7 @@ impl Board {
             guess: vec![],
             hide_at: None,
             flashing: false,
-            spied: false,
+            touched: false,
         }
     }
 
@@ -52,6 +53,7 @@ impl Board {
         if self.guess.len() == 2 {
             self.hide(); // no need to wait for the wrong pair
         }
+        self.touched = true;
         self.guess.push(card);
         let [first, second] = self.guess[..] else {
             return Some(Flip::First);
@@ -66,36 +68,22 @@ impl Board {
         Some(Flip::Hit([first, second]))
     }
 
-    /// Once, and only until the first pair.
-    pub fn can_flash(&self) -> bool {
-        !self.spied && self.pairs_found() == 0
-    }
-
-    /// Shows every card for a moment. A first card stays up after it, a wrong pair does not.
+    /// Shows every card for a moment. For a board that is not `touched`.
     pub fn flash(&mut self, now: i64) {
-        if self.guess.len() == 2 {
-            self.guess.clear();
-        }
-        self.spied = true;
+        self.touched = true;
         self.flashing = true;
         self.hide_at = Some(now + FLASH_MS);
     }
 
-    /// What `hide_at` was for.
-    pub fn hide(&mut self) {
-        if !self.flashing {
-            self.guess.clear();
-        }
-        self.flashing = false;
-        self.hide_at = None;
+    pub fn is_flashing(&self) -> bool {
+        self.flashing
     }
 
-    /// For another player to start with two cards. All cards stay up for as long as they had to.
-    pub fn drop_guess(&mut self) {
+    /// What `hide_at` was for.
+    pub fn hide(&mut self) {
         self.guess.clear();
-        if !self.flashing {
-            self.hide_at = None;
-        }
+        self.flashing = false;
+        self.hide_at = None;
     }
 
     /// Whether these are cards that `flip` can go on with.

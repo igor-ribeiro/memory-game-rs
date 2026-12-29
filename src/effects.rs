@@ -334,15 +334,6 @@ mod tests {
     }
 
     #[test]
-    fn spying_with_a_card_already_up() {
-        let mut watcher = Watcher::default();
-        watcher.see(&board(&[0], &[], 0));
-        let all = [0, 1, 2, 3, 4, 5, 6, 7];
-        assert_eq!(watcher.see(&board(&all, &[], 0)), [Moment::Peek]);
-        assert_eq!(watcher.see(&board(&[0], &[], 0)), [Moment::Hide]);
-    }
-
-    #[test]
     fn moves_missed_without_signal_are_silent() {
         let mut watcher = Watcher::default();
         watcher.see(&board(&[], &[], 0));

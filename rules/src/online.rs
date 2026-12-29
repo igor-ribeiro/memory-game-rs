@@ -86,7 +86,7 @@ pub enum Action {
     Flip {
         card: usize,
     },
-    /// Shows every card to every player for a moment, once in a match and until the first pair.
+    /// Shows every card to every player for a moment, once in a match and before the first flip.
     /// In turns: whoever's turn it is. In a race: any player, and the clock runs on.
     Spy,
     /// Anyone, outside a match: ready to play, or for a rematch. Only shown, it blocks nothing.
@@ -420,7 +420,7 @@ impl State {
             Some(Play::Time { boards, .. }) => boards.contains_key(id),
             None => false,
         };
-        may && self.phase == Phase::Playing && self.boards().iter().all(|board| board.can_flash())
+        may && self.phase == Phase::Playing && self.boards().iter().all(|board| !board.touched)
     }
 
     /// False when nothing happened.
@@ -480,7 +480,10 @@ impl State {
                 if now < *starts_at || board.flip(&self.deck, card, now).is_none() {
                     return false;
                 }
-                if board.is_done() {
+                let done = board.is_done();
+                // Anyone's first card ends the time to spy, also if they leave
+                boards.values_mut().for_each(|board| board.touched = true);
+                if done {
                     *finished = Some(Finish {
                         by: by.to_string(),
                         ms: now - *starts_at,
@@ -523,7 +526,9 @@ impl State {
                 turn.is_none()
             };
             if stuck {
-                board.drop_guess();
+                if !board.is_flashing() {
+                    board.hide(); // the next player starts with two cards
+                }
                 self.pass_turn();
             }
         }
@@ -820,95 +825,52 @@ mod tests {
     }
 
     #[test]
-    fn points_spying_is_there_until_the_first_pair() {
+    fn points_the_first_card_ends_the_time_to_spy() {
         let state = started(Mode::Points);
-        let (a, twin) = pairs(&state)[0];
-        let (b, _) = pairs(&state)[1];
+        let one = next(flip(&state, "1", pairs(&state)[0].0, 0));
+        assert_eq!(can_spy(&one), [false; 2]);
+        assert_eq!(spy(&one, "1", 0), Outcome::Ignored);
+        // For the next player too
+        let missed = next(flip(&one, "1", pairs(&state)[1].0, 0)).wake(MISS_MS);
+        assert_eq!((can_spy(&missed), seen(&missed)), ([false; 2], [0, 0]));
+        assert_eq!(spy(&missed, "2", 9000), Outcome::Ignored);
 
-        // A first card is still up after it, and waits for the second
-        let one = next(flip(&state, "1", a, 0));
-        let spying = next(spy(&one, "1", 0));
-        let after = spying.wake(FLASH_MS);
-        assert_eq!(
-            (seen(&after), &after.view(&seat("1")).turn),
-            ([1, 1], &Some("1".into()))
-        );
-        assert_eq!(flip(&after, "1", a, FLASH_MS), Outcome::Ignored);
-        let hit = next(flip(&after, "1", twin, FLASH_MS));
-        assert_eq!(hit.view(&seat("1")).people[0].points, 1);
-        assert_eq!(hit.view(&seat("1")).turn, Some("1".into()));
-
-        // Unless its player leaves: the next one starts with two cards
-        let away = next(spying.seat(SeatEvent::Away { id: "1".into() }));
-        assert_eq!((seen(&away), seen(&away.wake(FLASH_MS))), ([6, 6], [0, 0]));
-        assert_eq!(away.view(&seat("2")).turn, Some("2".into()));
-
-        // A wrong pair passes the turn, and the chance with it. It turns back with the rest
-        let missed = next(flip(&one, "1", b, 0));
-        for (state, now) in [(missed.clone(), 10), (missed.wake(MISS_MS), 5000)] {
-            assert_eq!(can_spy(&state), [false, true]);
-            let spying = next(spy(&state, "2", now));
-            assert_eq!(
-                seen(&spying.wake(MISS_MS)),
-                [6, 6],
-                "the wrong pair's time is not its end"
-            );
-            let after = spying.wake(now + FLASH_MS);
-            assert_eq!((seen(&after), can_spy(&after)), ([0, 0], [false; 2]));
-            assert_eq!(after.view(&seat("2")).turn, Some("2".into()));
-            assert_eq!(seen(&next(flip(&after, "2", a, 9000))), [1, 1]);
-        }
-
-        // Too late after a pair, for everyone
-        let found = next(flip(&one, "1", twin, 0));
-        assert_eq!(can_spy(&found), [false; 2]);
-        assert_eq!(spy(&found, "1", 0), Outcome::Ignored);
-        let passed = next(flip(
-            &next(flip(&found, "1", b, 0)),
-            "1",
-            pairs(&state)[2].0,
-            0,
-        ));
-        assert_eq!(can_spy(&passed), [false; 2]);
+        // Whoever leaves before a card leaves the chance to the next
+        let left = next(state.seat(SeatEvent::Left { id: "1".into() }));
+        assert!(left.view(&seat("2")).can_spy);
     }
 
     #[test]
-    fn time_one_player_spies_for_everyone_until_the_first_pair() {
+    fn time_one_player_spies_for_everyone_before_the_first_card() {
         let begin = COUNTDOWN_MS;
         let state = started(Mode::Time);
-        let (a, twin) = pairs(&state)[0];
-        let (b, _) = pairs(&state)[1];
         assert_eq!(spy(&state, "1", begin - 1), Outcome::Ignored);
         assert_eq!(can_spy(&state), [true; 2]);
 
-        // "1" has a first card up, "2" a wrong pair
-        let open = next(flip(&state, "1", a, begin));
-        let open = next(flip(&next(flip(&open, "2", a, begin)), "2", b, begin));
-        let spying = next(spy(&open, "2", begin + 10));
+        let spying = next(spy(&state, "2", begin + 10));
         assert_eq!((seen(&spying), can_spy(&spying)), ([6, 6], [false; 2]));
         assert_eq!(spy(&spying, "1", begin + 10), Outcome::Ignored);
         for id in ["1", "2"] {
-            assert_eq!(flip(&spying, id, twin, begin + 20), Outcome::Ignored);
+            assert_eq!(flip(&spying, id, 0, begin + 20), Outcome::Ignored);
         }
         assert_eq!(seen(&spying.wake(begin + 9 + FLASH_MS)), [6, 6]);
         let after = spying.wake(begin + 10 + FLASH_MS);
-        assert_eq!((seen(&after), after.wake_at()), ([1, 0], None));
+        assert_eq!((seen(&after), after.wake_at()), ([0, 0], None));
         assert_eq!(spy(&after, "1", 9000), Outcome::Ignored);
-        let hit = next(flip(&after, "1", twin, 9000));
-        assert_eq!(hit.view(&seat("1")).people[0].pairs_found, 1);
 
         // The clock ran on
         let over = solve(after, "2", begin + 5000);
         assert_eq!(over.view(&seat("2")).people[1].finished_ms, Some(5000));
 
-        // Anyone's first pair ends it for all
-        let found = next(flip(&next(flip(&state, "2", a, begin)), "2", twin, begin));
-        assert_eq!(can_spy(&found), [false; 2]);
-        assert_eq!(spy(&found, "1", begin), Outcome::Ignored);
+        // Anyone's first card ends it for all, also if they leave
+        let flipped = next(flip(&joined(&state, "3"), "2", 0, begin));
+        assert_eq!(can_spy(&flipped), [false; 2]);
+        assert_eq!(spy(&flipped, "1", begin), Outcome::Ignored);
+        let left = next(flipped.seat(SeatEvent::Left { id: "2".into() }));
+        assert_eq!(spy(&left, "1", begin), Outcome::Ignored);
 
         // Who came in later watches
-        let watched = joined(&state, "3");
-        assert_eq!(spy(&watched, "3", begin), Outcome::Ignored);
+        assert_eq!(spy(&joined(&state, "3"), "3", begin), Outcome::Ignored);
     }
 
     #[test]
@@ -924,7 +886,7 @@ mod tests {
         let state = started(Mode::Points);
         let old = without(
             serde_json::to_string(&state).unwrap(),
-            &["flashing", "spied"],
+            &["flashing", "touched"],
         );
         assert_eq!(serde_json::from_str::<State>(&old).unwrap(), state);
 
