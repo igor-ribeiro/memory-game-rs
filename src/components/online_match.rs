@@ -51,6 +51,7 @@ pub fn online_match(props: &Props) -> Html {
     let you = props.room.info.as_ref().map(|info| &info.you);
     use_effects(
         view.zip(you)
+            .filter(|_| !(over && *board_left)) // the results: a rematch deals again
             .and_then(|(view, you)| Snapshot::online(view, you)),
     );
 
