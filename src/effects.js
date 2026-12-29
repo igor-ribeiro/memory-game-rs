@@ -219,10 +219,6 @@ const S = {
     hiss(1800, 0.4, 0.14, 7000, 0.8);
   },
   hide: () => hiss(5000, 0.3, 0.35, 1200, 0.8),
-  /** Few pairs left: two heartbeats. */
-  beat: () => {
-    for (const at of [0, 0.17]) tone(76, 0.16, 0.5 - at, "sine", 42, at);
-  },
   /** Fills the time between the last pair and the results. */
   rise: (len) => {
     const n = Math.floor(len / 0.07);
@@ -534,16 +530,7 @@ export function match(a, b, streak, left, mine) {
     if (streak > 2) shake(board(), 2 + big * 1.4);
   });
 
-  if (left === 0) {
-    later(330, () => play("rise", 0.8));
-  } else if (left <= 3) {
-    later(620, () => {
-      play("beat");
-      for (const card of document.querySelectorAll('.card[data-flipped="false"]')) {
-        move(card, [{ scale: 1 }, { scale: 1.06 }, { scale: 1 }, { scale: 1.04 }, { scale: 1 }], 420);
-      }
-    });
-  }
+  if (left === 0) later(330, () => play("rise", 0.8));
 }
 
 export function miss(a, b, mine) {
