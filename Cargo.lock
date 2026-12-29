@@ -396,6 +396,7 @@ name = "memory-game"
 version = "0.1.0"
 dependencies = [
  "getrandom",
+ "gloo-timers",
  "imagesize",
  "js-sys",
  "log",

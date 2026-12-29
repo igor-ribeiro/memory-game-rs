@@ -15,6 +15,8 @@ pub struct Player {
     pub points: usize,
     /// Seconds for the whole board. `None`: no run yet in this round.
     pub time: Option<i64>,
+    /// Times two cards were turned, right or wrong. In time mode: in the last run.
+    pub attempts: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +70,7 @@ impl Game {
             name,
             points: 0,
             time: None,
+            attempts: 0,
         };
         Self {
             mode,
@@ -165,6 +168,17 @@ impl Game {
         };
         self.board_done = self.board.is_done();
 
+        // The last round's times stay up until the next one begins
+        if self.mode == Mode::Time && self.run_started_at.is_none() {
+            if self.everyone_has_a_time() {
+                self.clear_scores();
+            }
+            self.players[self.turn].attempts = 0;
+        }
+        if self.last_guess.is_some() {
+            self.players[self.turn].attempts += 1;
+        }
+
         match self.mode {
             Mode::Points => match flip {
                 Flip::First => {}
@@ -172,10 +186,6 @@ impl Game {
                 Flip::Miss => self.pass_turn(),
             },
             Mode::Time => {
-                // The last round's times stay up until the next one begins
-                if self.run_started_at.is_none() && self.everyone_has_a_time() {
-                    self.clear_scores();
-                }
                 let started_at = *self.run_started_at.get_or_insert(now);
                 if self.board_done {
                     self.players[self.turn].time = Some((now - started_at) / 1000);
@@ -198,6 +208,7 @@ impl Game {
         for player in &mut self.players {
             player.points = 0;
             player.time = None;
+            player.attempts = 0;
         }
     }
 
@@ -352,6 +363,29 @@ mod tests {
             assert_eq!(game.turn, 0);
             assert_eq!(game.winners(), winners, "{seconds:?}");
         }
+    }
+
+    #[test]
+    fn an_attempt_is_two_cards_right_or_wrong() {
+        let attempts =
+            |game: &Game| -> Vec<usize> { game.players.iter().map(|p| p.attempts).collect() };
+
+        let solo = game(1, Mode::Points);
+        assert_eq!(attempts(&flip(&solo, 0, 0)), [0]);
+        let solo = hit(&miss(&solo, 0), 0);
+        assert_eq!((attempts(&solo), points(&solo)), (vec![2], vec![1]));
+        assert_eq!(attempts(&act(&solo, Action::RestartTurn, 1)), [0]);
+
+        let group = miss(&hit(&miss(&game(3, Mode::Points), 0), 0), 0);
+        assert_eq!(attempts(&group), [1, 2, 0]);
+        assert_eq!(attempts(&act(&group, Action::RestartGame, 1)), [0, 0, 0]);
+
+        // Time: the finished run keeps its count, a restarted one starts over
+        let race = run(&miss(&game(2, Mode::Time), 0), 5);
+        let race = act(&race, Action::RestartTurn, 1);
+        assert_eq!(attempts(&race), [PAIRS + 1, 0]);
+        let race = act(&miss(&race, 0), Action::RestartTurn, 2);
+        assert_eq!(attempts(&hit(&race, 0)), [PAIRS + 1, 1]);
     }
 
     #[test]
