@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Raise it when `State`, `Action` or `View` changes. Rooms open at that moment end.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+/// Places in a room, those watching included.
+pub const MAX_PLAYERS: usize = 4;
 /// So that everyone's race starts together, whatever their connection.
 const COUNTDOWN_MS: i64 = 3000;
 const PAIRS: std::ops::RangeInclusive<usize> = 2..=50;
@@ -29,6 +31,7 @@ pub struct Person {
     pub name: String,
     pub away: bool,
     pub playing: bool, // false: watching this match
+    pub ready: bool,
 }
 
 /// Points: one board, in turns. Time: a board each, all from the same deck.
@@ -81,6 +84,10 @@ pub enum Action {
     Flip {
         card: usize,
     },
+    /// Anyone, outside a match: ready to play, or for a rematch. Only shown, it blocks nothing.
+    Ready {
+        ready: bool,
+    },
     /// The creator, after a match: to the lobby.
     Again,
 }
@@ -116,9 +123,12 @@ pub enum Outcome {
 pub struct PersonView {
     pub id: String,
     pub name: String,
+    /// Left, or without signal for a minute. They can still come back.
     pub away: bool,
     /// `false`: watching this match.
     pub playing: bool,
+    /// For the next match. The creator never says it: count them as ready.
+    pub ready: bool,
     pub points: u32,
     pub pairs_found: usize,
     /// Time mode: the winner's time. The race ends there, so nobody else has one.
@@ -192,6 +202,16 @@ impl State {
                     return Outcome::Ignored;
                 }
             }
+            Action::Ready { ready } => {
+                let person = next.people.iter_mut().find(|person| person.id == from.id);
+                let Some(person) = person.filter(|person| person.ready != ready) else {
+                    return Outcome::Ignored;
+                };
+                if self.phase == Phase::Playing {
+                    return Outcome::Ignored;
+                }
+                person.ready = ready;
+            }
             Action::Again => {
                 if !from.is_creator || self.phase != Phase::Over {
                     return Outcome::Ignored;
@@ -215,6 +235,7 @@ impl State {
                     name,
                     away: false,
                     playing,
+                    ready: false,
                 });
             }
             SeatEvent::Away { id } => next.set_away(&id, true),
@@ -291,12 +312,14 @@ impl State {
                 name,
                 away,
                 playing,
+                ready,
             } = person.clone();
             PersonView {
                 id,
                 name,
                 away,
                 playing,
+                ready,
                 points,
                 pairs_found,
                 finished_ms,
@@ -339,6 +362,7 @@ impl State {
     fn start(&mut self, setup: Setup, now: i64, seed: Seed) {
         for person in &mut self.people {
             person.playing = !person.away;
+            person.ready = false;
         }
         self.phase = Phase::Playing;
         self.deck = deck(setup.pairs, seed);
@@ -433,6 +457,7 @@ impl State {
         for person in &mut self.people {
             if person.id == id {
                 person.away = away;
+                person.ready = false;
             }
         }
         if let Some(Play::Points { board, turn, .. }) = &mut self.play {
@@ -619,6 +644,34 @@ mod tests {
         let again = next(start(&chosen)).view(&seat("2"));
         assert_eq!((again.phase, again.cards.len()), (Phase::Playing, 8));
         assert!(again.winners.is_empty());
+    }
+
+    #[test]
+    fn ready_is_for_the_next_match_and_lasts_until_it_starts() {
+        let lobby = joined(&joined(&State::new(), "1"), "2");
+        let ready = |state: &State, ready| state.act(Action::Ready { ready }, &seat("2"), 0, SEED);
+        let shown = |state: &State| state.view(&seat("1")).people[1].ready;
+        assert!(!shown(&lobby));
+        assert_eq!(ready(&lobby, false), Outcome::Ignored);
+
+        let lobby = next(ready(&lobby, true));
+        let lobby = next(choose(&lobby, "1", Mode::Points, 3));
+        assert!(shown(&lobby), "another theme doesn't clear it");
+        assert!(!shown(&next(ready(&lobby, false))));
+
+        let playing = next(lobby.act(Action::Start, &seat("1"), 0, SEED));
+        assert!(!shown(&playing));
+        assert_eq!(ready(&playing, true), Outcome::Ignored);
+
+        // For a rematch. Whoever leaves the results stays in them, with their score
+        let over = next(ready(&solve(playing, "1", 0), true));
+        assert!(shown(&over));
+        let left = next(over.seat(SeatEvent::Away { id: "2".into() }));
+        let person = left.view(&seat("1")).people.remove(1);
+        assert_eq!(
+            (person.away, person.ready, left.phase),
+            (true, false, Phase::Over)
+        );
     }
 
     #[test]

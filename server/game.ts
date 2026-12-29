@@ -37,8 +37,7 @@ const seedFrom = (random: () => number) =>
 type State = { phase: string }; // Rust owns the rest
 
 export const game: Game<State, unknown, unknown> = {
-  version: call("version"),
-  maxSeats: 8,
+  ...(call("config") as { version: number; maxSeats: number }),
   create: () => call("create"),
   inLobby: (state) => call("inLobby", { state }),
   players: (state) => call("players", { state }),

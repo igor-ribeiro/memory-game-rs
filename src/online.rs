@@ -2,7 +2,7 @@
 
 use js_sys::{Function, Promise, JSON};
 use rules::{
-    online::{Action, Setup, View, VERSION},
+    online::{Action, PersonView, Setup, View, VERSION},
     Mode,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -172,6 +172,17 @@ impl Room {
     /// Creator, outside a match.
     pub fn start(&self) {
         self.send(Action::Start);
+    }
+
+    /// Outside a match: ready to play, or for a rematch.
+    pub fn ready(&self, ready: bool) {
+        self.send(Action::Ready { ready });
+    }
+
+    /// The creator always is.
+    pub fn is_ready(&self, person: &PersonView) -> bool {
+        let creator = self.info.as_ref().and_then(|info| info.creator.as_ref());
+        person.ready || creator == Some(&person.id)
     }
 
     pub fn flip(&self, card: usize) {

@@ -1,6 +1,6 @@
 // Two real clients of the library, against the real Worker on this computer.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, afterEach, before, test } from "node:test";
 import { createTestHarness } from "wrangler";
 
 globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
@@ -14,6 +14,15 @@ let server;
 before(async () => { server = (await harness.listen()).url.href; });
 after(() => harness.close());
 
+const entered = [];
+function enter(code, name) {
+  const player = connect({ server, code, name, gameVersion: 2 });
+  entered.push(player);
+  return player;
+}
+// Also after a failure: an open one keeps the process alive
+afterEach(() => entered.splice(0).forEach((player) => player.close()));
+
 async function until(check, what) {
   const end = Date.now() + 15_000;
   while (!check()) {
@@ -24,9 +33,8 @@ async function until(check, what) {
 
 async function start(mode, pairs) {
   const { code } = await newRoom(server);
-  const enter = (name) => connect({ server, code, name, gameVersion: 1 });
-  const ana = enter("Ana");
-  const bia = enter("Bia");
+  const ana = enter(code, "Ana");
+  const bia = enter(code, "Bia");
   const both = [ana, bia];
   await until(() => both.every((p) => p.state().room?.seats.length === 2), "both in");
   const creator = both.find((p) => p.state().room.creator === p.state().room.you);
@@ -81,7 +89,6 @@ test("points: in turns, on one board, to the end", async () => {
   const { people, winners } = bia.state().view;
   assert.equal(people[0].points + people[1].points, 4);
   assert.ok(winners.length >= 1);
-  ana.close(); bia.close();
 });
 
 test("time: both at once, on the same deck, the faster one wins", async () => {
@@ -125,7 +132,39 @@ test("time: both at once, on the same deck, the faster one wins", async () => {
   assert.ok(bia.state().view.cards.filter(Boolean).length <= before.filter(Boolean).length, "no more flips");
   trips.sort((a, b) => a - b);
   console.log(`time: ${me(ana).finishedMs} ms, with ${me(bia).pairsFound} of 6 pairs for the other. A flip there and back, on this computer: ${trips[trips.length >> 1].toFixed(1)} ms`);
-  ana.close(); bia.close();
+});
+
+test("after a match: who accepts another, and who left", async () => {
+  const [ana, bia] = await start("time", 2);
+  const creator = [ana, bia].find((p) => p.state().room.creator === p.state().room.you);
+  const guest = creator === ana ? bia : ana;
+  const shown = () => creator.state().view.people.find(({ id }) => id === guest.state().room.you);
+  await until(() => Date.now() + creator.state().clockOffset > creator.state().view.startsAt + 50, "countdown");
+  const seen = [];
+  for (let card = 0; card < 4; card++) {
+    if (card === 2) await until(() => creator.state().view.cards.every((v, i) => v === null || creator.state().view.found[i]), "hidden");
+    if (!creator.state().view.found[card]) seen[card] = await flip(creator, card);
+  }
+  for (const value of [0, 1]) {
+    for (const card of seen.keys()) {
+      if (seen[card] === value) creator.send({ type: "flip", card });
+    }
+  }
+  await until(() => shown() && creator.state().view.phase === "over", "over");
+
+  assert.equal(shown().ready, false);
+  guest.send({ type: "ready", ready: true });
+  await until(() => shown().ready, "the guest accepts");
+  guest.leave();
+  await until(() => shown().away && !shown().ready, "the guest left, and is still in the results");
+});
+
+test("four places", async () => {
+  const { code } = await newRoom(server);
+  // At once: the place saved by one would be taken by the next, as on one device
+  const players = ["A", "B", "C", "D", "E"].map((name) => enter(code, name));
+  await until(() => players.filter((p) => p.state().room?.seats.length === 4).length === 4, "four in");
+  await until(() => players.some((p) => p.state().problem === "full"), "the fifth is stopped");
 });
 
 test("nonsense from a client is refused, and the room goes on", async () => {
@@ -137,5 +176,4 @@ test("nonsense from a client is refused, and the room goes on", async () => {
     await until(() => turn.state().problem === "bad-message", JSON.stringify(action));
   }
   await flip(turn, 0);
-  ana.close(); bia.close();
 });

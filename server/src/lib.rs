@@ -1,13 +1,13 @@
 //! The way in from JavaScript: JSON text in, JSON text out.
 
-use rules::online::{Action, Outcome, Seat, SeatEvent, State, VERSION};
+use rules::online::{Action, Outcome, Seat, SeatEvent, State, MAX_PLAYERS, VERSION};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 #[derive(Deserialize)]
 #[serde(tag = "fn", rename_all = "camelCase")]
 enum Call {
-    Version,
+    Config,
     Create,
     InLobby {
         state: State,
@@ -50,7 +50,7 @@ fn answer(input: &[u8]) -> Value {
         Outcome::Ignored => Value::Null,
     };
     match serde_json::from_slice(input).expect("the adapter sends valid calls") {
-        Call::Version => json!(VERSION),
+        Call::Config => json!({ "version": VERSION, "maxSeats": MAX_PLAYERS }),
         Call::Create => json!(State::new()),
         Call::InLobby { state } => json!(state.in_lobby()),
         Call::Players { state } => state
