@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Raise it when `State`, `Action` or `View` changes. Rooms open at that moment end.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// Places in a room, those watching included.
 pub const MAX_PLAYERS: usize = 4;
 /// So that everyone's race starts together, whatever their connection.
@@ -42,6 +42,7 @@ pub enum Play {
         board: Board,
         turn: Option<String>, // None: nobody is here
         points: BTreeMap<String, u32>,
+        found_by: Vec<Option<String>>,
     },
     Time {
         boards: BTreeMap<String, Board>,
@@ -151,6 +152,9 @@ pub struct View {
     /// `None`: face down. In time mode, this player's own board.
     pub cards: Vec<Option<usize>>,
     pub found: Vec<bool>,
+    /// Points mode: the id of who found each card, maybe of someone who left the room.
+    /// All `None` in time mode.
+    pub found_by: Vec<Option<String>>,
     /// Ids, after the match. More than one is a draw.
     pub winners: Vec<String>,
 }
@@ -340,6 +344,11 @@ impl State {
             },
             cards: board.map_or(vec![], |board| self.visible(board)),
             found: board.map_or(vec![], |board| board.found.clone()),
+            found_by: match (&self.play, board) {
+                (Some(Play::Points { found_by, .. }), _) => found_by.clone(),
+                (_, Some(board)) => vec![None; board.found.len()],
+                _ => vec![],
+            },
             winners: self.winners(),
         }
     }
@@ -377,6 +386,7 @@ impl State {
             .collect();
         self.play = Some(match setup.mode {
             Mode::Points => Play::Points {
+                found_by: vec![None; self.deck.len()],
                 board,
                 turn: ids.first().cloned(),
                 points: ids.into_iter().map(|id| (id, 0)).collect(),
@@ -398,6 +408,7 @@ impl State {
                 board,
                 turn,
                 points,
+                found_by,
             }) => {
                 if turn.as_deref() != Some(by) {
                     return false;
@@ -406,7 +417,10 @@ impl State {
                     None => return false,
                     Some(Flip::First) => {}
                     // As offline: whoever finds a pair goes again
-                    Some(Flip::Hit) => {
+                    Some(Flip::Hit(pair)) => {
+                        for card in pair {
+                            found_by[card] = Some(by.to_string());
+                        }
                         *points.entry(by.to_string()).or_default() += 1;
                         if board.is_done() {
                             self.phase = Phase::Over;
@@ -691,6 +705,36 @@ mod tests {
 
         let state = start(&solve(state, "1", 0));
         assert!(person(&state).playing);
+    }
+
+    #[test]
+    fn points_everyone_sees_who_found_each_card() {
+        let mut state = started(Mode::Points);
+        let [(a, b), (c, d), (e, f)] = pairs(&state)[..] else {
+            panic!()
+        };
+        for (by, card) in [("1", a), ("1", b), ("1", c), ("1", e), ("2", d), ("2", c)] {
+            state = next(flip(&state, by, card, 0));
+        }
+        let mut expected = vec![None; 6];
+        for (id, cards) in [("1", [a, b]), ("2", [c, d])] {
+            for card in cards {
+                expected[card] = Some(id.to_string());
+            }
+        }
+        for id in ["1", "2"] {
+            assert_eq!(state.view(&seat(id)).found_by, expected);
+        }
+        // Whoever leaves keeps theirs, and a rematch starts without any
+        let state = next(state.seat(SeatEvent::Left { id: "1".into() }));
+        assert_eq!(state.view(&seat("2")).found_by, expected);
+        let state = joined(&state, "3");
+        let state = next(flip(&next(flip(&state, "2", e, 0)), "2", f, 0));
+        let state = next(state.act(Action::Start, &seat("1"), 0, SEED));
+        assert_eq!(state.view(&seat("2")).found_by, vec![None; 6]);
+
+        let race = solve(started(Mode::Time), "1", COUNTDOWN_MS);
+        assert_eq!(race.view(&seat("1")).found_by, vec![None; 6]);
     }
 
     #[test]

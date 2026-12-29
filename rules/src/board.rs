@@ -21,7 +21,8 @@ pub struct Board {
 
 pub enum Flip {
     First,
-    Hit,
+    /// The pair.
+    Hit([usize; 2]),
     Miss,
 }
 
@@ -53,7 +54,7 @@ impl Board {
         self.found[first] = true;
         self.found[second] = true;
         self.guess.clear();
-        Some(Flip::Hit)
+        Some(Flip::Hit([first, second]))
     }
 
     pub fn hide(&mut self) {

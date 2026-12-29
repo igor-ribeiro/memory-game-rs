@@ -16,7 +16,7 @@ after(() => harness.close());
 
 const entered = [];
 function enter(code, name) {
-  const player = connect({ server, code, name, gameVersion: 2 });
+  const player = connect({ server, code, name, gameVersion: 3 });
   entered.push(player);
   return player;
 }
@@ -86,7 +86,10 @@ test("points: in turns, on one board, to the end", async () => {
     known.set(second, player.state().view.cards[second] ?? known.get(second));
   }
   await until(() => bia.state().view.phase === "over", "over for both");
-  const { people, winners } = bia.state().view;
+  const { people, winners, foundBy } = bia.state().view;
+  for (const { id, points } of people) {
+    assert.equal(foundBy.filter((by) => by === id).length, points * 2);
+  }
   assert.equal(people[0].points + people[1].points, 4);
   assert.ok(winners.length >= 1);
 });

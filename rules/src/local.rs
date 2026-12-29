@@ -27,6 +27,8 @@ pub struct Card {
     pub value: usize,
     pub flipped: bool,
     pub found: bool,
+    /// A position in `players`.
+    pub found_by: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +48,7 @@ pub struct Game {
     pub run_started_at: Option<i64>,
     deck: Vec<usize>,
     board: Board,
+    found_by: Vec<Option<usize>>,
     flash_until: Option<i64>,
 }
 
@@ -86,6 +89,7 @@ impl Game {
             run_started_at: None,
             deck: deck(pairs, seed),
             board: Board::new(pairs * 2),
+            found_by: vec![None; pairs * 2],
             flash_until: None,
         }
     }
@@ -104,7 +108,12 @@ impl Game {
             && self.board.fits(values.len())
             && self.board_done == self.board.is_done()
             && (1..=MAX_PLAYERS).contains(&self.players.len())
-            && self.turn < self.players.len();
+            && self.turn < self.players.len()
+            && self.found_by.len() == values.len()
+            && self.cards().all(|card| match card.found_by {
+                Some(player) => card.found && player < self.players.len(),
+                None => !card.found,
+            });
         if !fits {
             return None;
         }
@@ -165,6 +174,7 @@ impl Game {
             value: *value,
             flipped: self.flash_until.is_some() || self.board.is_up(i),
             found: self.board.found[i],
+            found_by: self.found_by[i],
         })
     }
 
@@ -193,7 +203,12 @@ impl Game {
         self.started = true;
         self.last_guess = match flip {
             Flip::First => None,
-            Flip::Hit => Some(true),
+            Flip::Hit(pair) => {
+                for card in pair {
+                    self.found_by[card] = Some(self.turn);
+                }
+                Some(true)
+            }
             Flip::Miss => Some(false),
         };
         self.board_done = self.board.is_done();
@@ -212,7 +227,7 @@ impl Game {
         match self.mode {
             Mode::Points => match flip {
                 Flip::First => {}
-                Flip::Hit => self.players[self.turn].points += 1,
+                Flip::Hit(_) => self.players[self.turn].points += 1,
                 Flip::Miss => self.pass_turn(),
             },
             Mode::Time => {
@@ -246,6 +261,7 @@ impl Game {
         let cards = self.deck.len();
         self.deck = deck(cards / 2, seed);
         self.board = Board::new(cards);
+        self.found_by = vec![None; cards];
         self.shuffles += 1;
         self.started = false;
         self.board_done = false;
@@ -396,6 +412,25 @@ mod tests {
     }
 
     #[test]
+    fn a_found_card_remembers_who_found_it() {
+        let by = |game: &Game, player| {
+            game.cards()
+                .filter(|card| card.found_by == player && card.found == player.is_some())
+                .count()
+        };
+        // The last pair too, when the turn has already passed
+        let points = play_points(&[5, 1, 6]);
+        assert_eq!([0, 1, 2].map(|i| by(&points, Some(i))), [10, 2, 12]);
+        assert_eq!(by(&act(&points, Action::RestartGame, 1), None), PAIRS * 2);
+
+        let race = run(&game(2, Mode::Time), 5);
+        assert_eq!((race.turn, by(&race, Some(0))), (1, PAIRS * 2));
+        let race = act(&race, Action::RestartTurn, 1);
+        assert_eq!(by(&race, None), PAIRS * 2);
+        assert_eq!(by(&hit(&race, 0), Some(1)), 2);
+    }
+
+    #[test]
     fn an_attempt_is_two_cards_right_or_wrong() {
         let attempts =
             |game: &Game| -> Vec<usize> { game.players.iter().map(|p| p.attempts).collect() };
@@ -542,7 +577,7 @@ mod tests {
         let game = flip(&hit(&game(2, Mode::Points), 0), 5, 0);
         assert_eq!(game.clone().resume(PAIRS + 1, 0), None, "the theme grew");
 
-        let broken: [fn(&mut Game); 7] = [
+        let broken: [fn(&mut Game); 10] = [
             |game| game.turn = 2,
             |game| game.players.clear(),
             |game| game.players = vec![game.players[0].clone(); 5],
@@ -550,6 +585,9 @@ mod tests {
             |game| game.board = Board::new(4),
             |game| game.board_done = true,
             |game| game.board.found = vec![true; PAIRS * 2],
+            |game| game.found_by.clear(),
+            |game| game.found_by = vec![None; PAIRS * 2],
+            |game| *game.found_by.iter_mut().flatten().next().unwrap() = 2,
         ];
         for (i, damage) in broken.iter().enumerate() {
             let mut game = game.clone();
