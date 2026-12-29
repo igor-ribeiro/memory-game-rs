@@ -130,9 +130,10 @@ impl Game {
                 next.flipped(flip, now);
             }
             Action::FlashCards => {
-                if self.started || !next.board.flash(now) {
+                if self.started {
                     return None;
                 }
+                next.board.flash(now);
                 next.started = true;
             }
             Action::TimeUp => {

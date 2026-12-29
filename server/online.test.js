@@ -211,7 +211,7 @@ for (const way of ["again", "straight away"]) {
   });
 }
 
-test("spying: everyone in turns, only yourself in a race, and never twice", async () => {
+test("spying: everyone sees it, once in a match, until the first pair", async () => {
   const up = (p) => p.state().view.cards.filter((card) => card !== null).length;
   const can = (p) => p.state().view.canSpy;
 
@@ -242,13 +242,16 @@ test("spying: everyone in turns, only yourself in a race, and never twice", asyn
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(up(ana), 0, "not in the countdown");
   await until(() => Date.now() + ana.state().clockOffset > ana.state().view.startsAt + 50, "countdown");
-  ana.send({ type: "spy" });
-  await until(() => up(ana) === 8, "Ana sees all");
   await flip(bia, 0);
-  assert.equal(up(bia), 1, "Bia does not");
-  assert.ok(!can(bia), "too late for Bia");
-  await until(() => up(ana) === 0, "hidden");
-  assert.ok(!can(ana));
+  assert.ok(can(ana) && can(bia), "a card does not end the chance");
+  // Both at once: the second does nothing
+  const pressed = Date.now();
+  ana.send({ type: "spy" });
+  bia.send({ type: "spy" });
+  await until(() => up(ana) === 8 && up(bia) === 8, "both see all");
+  assert.ok(!can(ana) && !can(bia));
+  await until(() => up(ana) === 0 && up(bia) === 1, "hidden, but for Bia's first card");
+  assert.ok(Date.now() - pressed < 3500, "one look");
 });
 
 test("four places", async () => {
