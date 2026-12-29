@@ -2,20 +2,17 @@
 
 TAILWIND = npx tailwindcss --postcss -c ./tailwind.config.js -i ./input.scss -o ./.css/output.css
 
-PUBLIC_URL = /memory-game-rs/
-DIST = dist
-
 # The multiplayer client that src/online.rs imports
 JS = npx esbuild @ribeirolabs/multiplayer/client --bundle --minify --format=esm --outfile=.js/multiplayer.js --log-level=warning
 
 build: js
 	NODE_ENV=production $(TAILWIND) --minify
-	trunk build --release --public-url $(PUBLIC_URL) --dist $(DIST)
+	trunk build --release --dist server/site
 
 # https://memory.ribeirolabs.games, with the online rooms. Needs Node 22.19 or newer and `wrangler login`.
-# Pushing to main only updates the copy on GitHub Pages
+# Pushing to main does not publish it
 deploy:
-	ONLINE_SERVER=https://memory.ribeirolabs.games $(MAKE) build PUBLIC_URL=/ DIST=server/site
+	ONLINE_SERVER=https://memory.ribeirolabs.games $(MAKE) build
 	cd server && node_modules/.bin/wrangler deploy
 
 js:

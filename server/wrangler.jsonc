@@ -33,6 +33,6 @@
     { "name": "LOOKUPS", "namespace_id": "3002", "simple": { "limit": 60, "period": 60 } },
   ],
 
-  // The copy on GitHub Pages. `make dev-server` allows any
+  // Pages still open from the game's first address. `make dev-server` allows any
   "vars": { "ALLOWED_ORIGINS": "https://igor-ribeiro.github.io" },
 }

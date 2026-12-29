@@ -1,17 +1,16 @@
-# Simple workflow for deploying static content to GitHub Pages
+# The game's first address, which sends people to https://memory.ribeirolabs.games.
+# The game itself is published with `make deploy`
 name: Deploy GH Pages
 
 on:
   # Runs on pushes targeting the default branch
   push:
     branches: ["main"]
+    paths: ["redirect/**", ".github/workflows/deploy.yml"]
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-env:
-  CARGO_TERM_COLOR: always
-  
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
@@ -34,28 +33,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          run_install: false
-      - name: Install trunk
-        run: wget -qO- https://github.com/thedodd/trunk/releases/download/v0.16.0/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xzf- && mv trunk ~/.cargo/bin
-      - name: Install node dependencies
-        run: pnpm i 
-      - name: Add Wasm target
-        run: rustup target add wasm32-unknown-unknown
-      - name: Build
-        run: make build
-        env:
-          # Turns on online play. Without it, the game shows nothing about it
-          ONLINE_SERVER: https://memory.ribeirolabs.games
+      - name: Any other page redirects too
+        run: cp redirect/index.html redirect/404.html
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # Upload entire repository
-          path: 'dist'
+          path: 'redirect'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
