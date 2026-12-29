@@ -1,0 +1,403 @@
+use rules::{
+    online::{PersonView, Phase, Setup, MAX_PLAYERS},
+    Mode,
+};
+use wasm_bindgen_futures::spawn_local;
+use yew::prelude::*;
+
+use crate::{
+    components::{
+        online_enter::code_boxes,
+        online_match::OnlineMatch,
+        theme_picker::ThemePicker,
+        ui::{avatar, count, faces, icon, join_names, Dialog, Icon},
+    },
+    link,
+    online::{use_room, Info, Link, Problem, Room},
+    theme::{Theme, THEMES},
+};
+
+/// `None`: this page is older than the theme.
+pub fn theme_of(setup: &Setup) -> Option<&'static Theme> {
+    THEMES
+        .iter()
+        .find(|theme| theme.id == setup.theme && theme.pairs as usize == setup.pairs)
+}
+
+pub fn is_connected(info: &Info, person: &PersonView) -> bool {
+    let seat = info.seats.iter().find(|seat| seat.id == person.id);
+    !person.away && seat.is_some_and(|seat| seat.connected)
+}
+
+#[derive(Properties, PartialEq)]
+pub struct Props {
+    pub code: String,
+    pub name: String,
+    /// What a new room starts with.
+    pub mode: Mode,
+    pub theme: &'static Theme,
+    pub on_leave: Callback<()>,
+    pub on_problem: Callback<Problem>,
+}
+
+/// In the room for as long as it is rendered.
+#[function_component(OnlineRoom)]
+pub fn online_room(props: &Props) -> Html {
+    let room = use_room(props.code.clone().into(), props.name.clone().into());
+
+    use_effect_with_deps(
+        |code| {
+            link::set_address(code);
+            || link::set_address("")
+        },
+        props.code.clone(),
+    );
+
+    let closed = (room.link == Link::Closed).then_some(room.problem);
+    use_effect_with_deps(
+        {
+            let (on_leave, on_problem) = (props.on_leave.clone(), props.on_problem.clone());
+            move |closed: &Option<Option<Problem>>| match closed {
+                None | Some(Some(Problem::Elsewhere)) => {}
+                Some(Some(problem)) => on_problem.emit(*problem),
+                Some(None) => on_leave.emit(()),
+            }
+        },
+        closed,
+    );
+
+    // A new room has nothing chosen yet.
+    let choose = room.link == Link::Open
+        && room.info.as_ref().is_some_and(Info::is_creator)
+        && room.view.as_ref().is_some_and(|view| view.setup.is_none());
+    use_effect_with_deps(
+        {
+            let (room, mode, theme) = (room.clone(), props.mode, props.theme);
+            move |choose: &bool| {
+                if *choose {
+                    room.setup(mode, theme);
+                }
+            }
+        },
+        choose,
+    );
+
+    let on_leave = {
+        let (room, on_leave) = (room.clone(), props.on_leave.clone());
+        Callback::from(move |_: ()| {
+            room.leave();
+            on_leave.emit(());
+        })
+    };
+    let retry = {
+        let room = room.clone();
+        move |_| room.retry()
+    };
+
+    let screen = match (&room.info, &room.view) {
+        (Some(_), Some(view)) => {
+            let played = view.played.as_ref().map(theme_of);
+            match (view.phase, played) {
+                (_, Some(None)) => waiting("Recarregue a página", "Este tema é novo.", &on_leave),
+                (Phase::Lobby, _) | (_, None) => html! {
+                    <RoomLobby room={room.clone()} code={props.code.clone()} on_leave={on_leave.clone()} />
+                },
+                (_, Some(Some(theme))) => html! {
+                    <OnlineMatch room={room.clone()} {theme} on_leave={on_leave.clone()} />
+                },
+            }
+        }
+        _ => waiting("Entrando na sala…", &props.code, &on_leave),
+    };
+
+    let lost = room.info.is_some() && matches!(room.link, Link::Lost | Link::Connecting);
+    let elsewhere = closed == Some(Some(Problem::Elsewhere));
+
+    html! {
+        <>
+            {screen}
+            if lost || elsewhere {
+                <Dialog label="Conexão perdida" on_close={Callback::noop()}>
+                    <div class="stack lost">
+                        <span class="lost-icon">{icon(Icon::Off)}</span>
+                        if lost {
+                            <h2 class="title">{"Sua conexão caiu"}</h2>
+                            <p>{"Tentando voltar. Seu lugar e seus pares ficam guardados."}</p>
+                            <button type="button" class="btn btn-main" onclick={retry}>{"Tentar agora"}</button>
+                        } else {
+                            <h2 class="title">{"Aberta em outra aba"}</h2>
+                            <p>{"Você está jogando nesta sala em outra aba."}</p>
+                            <button type="button" class="btn btn-main" onclick={retry}>{"Jogar aqui"}</button>
+                        }
+                        <button type="button" class="btn" onclick={on_leave.reform(|_| ())}>
+                            {"Sair da sala"}
+                        </button>
+                    </div>
+                </Dialog>
+            }
+        </>
+    }
+}
+
+fn waiting(title: &str, detail: &str, on_leave: &Callback<()>) -> Html {
+    html! {
+        <main class="online">
+            <section class="panel online-wait" role="status">
+                <h1 class="title">{title}</h1>
+                <p>{detail}</p>
+                <button type="button" class="btn" onclick={on_leave.reform(|_| ())}>
+                    {icon(Icon::Back)}{"Sair"}
+                </button>
+            </section>
+        </main>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+struct LobbyProps {
+    room: Room,
+    code: String,
+    on_leave: Callback<()>,
+}
+
+/// Before the first match.
+#[function_component(RoomLobby)]
+fn room_lobby(props: &LobbyProps) -> Html {
+    let room = &props.room;
+    let picking = use_state(|| false);
+    let invite = use_state(|| "");
+
+    let (Some(info), Some(view)) = (&room.info, &room.view) else {
+        return html! {};
+    };
+    let creates = info.is_creator();
+    let creator = view
+        .people
+        .iter()
+        .find(|p| Some(&p.id) == info.creator.as_ref());
+    let creator = creator.map_or("quem criou", |person| person.name.as_str());
+
+    let is_here = |person: &PersonView| room.is_ready(person) && is_connected(info, person);
+    // Whoever left during the last match holds nobody up. The server frees the place soon.
+    let staying: Vec<_> = view.people.iter().filter(|person| !person.away).collect();
+    let missing: Vec<_> = staying
+        .iter()
+        .filter(|person| !is_here(person))
+        .map(|person| person.name.as_str())
+        .collect();
+    let you_ready = view.people.iter().any(|p| p.id == info.you && p.ready);
+
+    let people = view.people.iter().enumerate().map(|(i, person)| {
+        let you = person.id == info.you;
+        let state = match (is_connected(info, person), room.is_ready(person)) {
+            _ if person.away => "Saiu",
+            (false, _) => "Voltando…",
+            (true, true) => "Pronto",
+            (true, false) => "Não pronto",
+        };
+        let remove = {
+            let (room, id) = (room.clone(), person.id.clone());
+            move |_| room.remove(&id)
+        };
+
+        html! {
+            <li key={person.id.clone()} class="info seat" data-here={is_here(person).to_string()}>
+                {avatar(&person.name, i)}
+                <span class="player-name">{&person.name}</span>
+                <span class="player-state">
+                    if is_here(person) {
+                        {icon(Icon::Check)}
+                    }
+                    {if you { format!("Você, {}", state.to_lowercase()) } else { state.to_string() }}
+                </span>
+                if creates && !you {
+                    <button
+                        type="button"
+                        class="btn btn-icon"
+                        aria-label={format!("Tirar {} da sala", person.name)}
+                        onclick={remove}
+                    >
+                        {icon(Icon::Close)}
+                    </button>
+                }
+            </li>
+        }
+    });
+    let free = (view.people.len()..MAX_PLAYERS).map(|_| {
+        html! { <li class="info seat" data-here="false"><span>{"Lugar livre"}</span></li> }
+    });
+
+    let copy = {
+        let (invite, code) = (invite.clone(), props.code.clone());
+        move |_| {
+            let (invite, code) = (invite.clone(), code.clone());
+            spawn_local(async move {
+                let copied = link::copy(&link::room_link(&code)).await;
+                invite.set(if copied {
+                    "Link copiado."
+                } else {
+                    "Não deu para copiar. Passe o código."
+                });
+            });
+        }
+    };
+    let share = {
+        let code = props.code.clone();
+        move |_| {
+            let link = link::room_link(&code);
+            spawn_local(async move { link::share(&link).await });
+        }
+    };
+    let shares = link::can_share();
+
+    let main = {
+        let room = room.clone();
+        if creates {
+            let label = match (staying.len(), missing.is_empty()) {
+                (0 | 1, _) => "Esperando alguém entrar".to_string(),
+                (_, false) if missing.len() > 2 => format!("Esperando {} pessoas", missing.len()),
+                (_, false) => format!("Esperando {}", join_names(&missing)),
+                (_, true) => "Começar".to_string(),
+            };
+            let disabled = staying.len() < 2 || !missing.is_empty() || view.setup.is_none();
+            html! {
+                <button type="button" class="btn btn-main" {disabled} onclick={move |_| room.start()}>
+                    {label}
+                </button>
+            }
+        } else {
+            html! {
+                <div class="room-ready">
+                    <button
+                        type="button"
+                        class={classes!("btn", (!you_ready).then_some("btn-main"))}
+                        onclick={move |_| room.ready(!you_ready)}
+                    >
+                        {if you_ready { "Não estou pronto" } else { "Estou pronto" }}
+                    </button>
+                    if you_ready {
+                        <p role="status">{format!("Esperando {creator} começar")}</p>
+                    }
+                </div>
+            }
+        }
+    };
+
+    let theme = view.setup.as_ref().and_then(theme_of);
+    let choice = view.setup.as_ref().zip(theme).map(|(setup, theme)| {
+        let option = |label: &str, image: Icon, mode: Mode| {
+            let room = room.clone();
+            html! {
+                <button
+                    type="button"
+                    aria-pressed={(setup.mode == mode).to_string()}
+                    onclick={move |_| room.setup(mode, theme)}
+                >
+                    {icon(image)}{label}
+                </button>
+            }
+        };
+        let mode = match setup.mode {
+            Mode::Points => "por pontos",
+            Mode::Time => "por tempo",
+        };
+        let open = {
+            let picking = picking.clone();
+            move |_| picking.set(true)
+        };
+
+        html! {
+            <>
+                <div class="room-theme">
+                    <span class="hand" aria-hidden="true">{faces(theme, 3)}</span>
+                    <div role="status">
+                        <h2>{theme.name}</h2>
+                        <p>{format!("{}, {mode}", count(theme.pairs as i64, "par", "pares"))}</p>
+                    </div>
+                    if creates {
+                        <button type="button" class="btn" aria-label="Trocar tema" onclick={open}>
+                            {"Trocar"}
+                        </button>
+                    }
+                </div>
+                if creates {
+                    <div class="segments" role="group" aria-label="Pontuação">
+                        {option("Pontos", Icon::Star, Mode::Points)}
+                        {option("Tempo", Icon::Clock, Mode::Time)}
+                    </div>
+                }
+            </>
+        }
+    });
+    let picker = view
+        .setup
+        .as_ref()
+        .zip(theme)
+        .filter(|_| *picking && creates);
+
+    html! {
+        <main class="online room">
+            <header class="online-header">
+                <button type="button" class="btn" aria-label="Sair da sala" onclick={props.on_leave.reform(|_| ())}>
+                    {icon(Icon::Back)}<span class="only-wide">{"Sair"}</span>
+                </button>
+                <h1>{if creates { "Sua sala".to_string() } else { format!("Sala de {creator}") }}</h1>
+            </header>
+
+            <div class="panel room-panel">
+                <section class="room-code">
+                    <h2>{"Código da sala"}</h2>
+                    <span class="sr-only">
+                        {props.code.chars().map(String::from).collect::<Vec<_>>().join(" ")}
+                    </span>
+                    {code_boxes(&props.code)}
+                    <p>{"Quem abrir o link entra direto na sala."}</p>
+                    <div class="room-invite">
+                        if shares {
+                            <button type="button" class="btn btn-yellow" onclick={share}>
+                                {icon(Icon::Share)}{"Enviar"}<span class="only-wide">{"convite"}</span>
+                            </button>
+                        }
+                        <button type="button" class={classes!("btn", (!shares).then_some("btn-yellow"))} onclick={copy}>
+                            {icon(Icon::Copy)}{"Copiar link"}
+                        </button>
+                    </div>
+                    <p class="room-copied" role="status">{*invite}</p>
+                </section>
+                <section class="room-people">
+                    <div class="room-people-title">
+                        <h2>{"Na sala"}</h2>
+                        <span role="status">
+                            if staying.len() > 1 {
+                                {format!("{} de {} prontos", staying.len() - missing.len(), staying.len())}
+                            }
+                        </span>
+                    </div>
+                    <ul>{for people}{for free}</ul>
+                </section>
+            </div>
+
+            <footer class="room-setup">
+                {choice}
+                {main}
+            </footer>
+
+            if let Some((setup, selected)) = picker {
+                <ThemePicker
+                    {selected}
+                    on_pick={
+                        let (room, picking, mode) = (room.clone(), picking.clone(), setup.mode);
+                        Callback::from(move |theme| {
+                            room.setup(mode, theme);
+                            picking.set(false);
+                        })
+                    }
+                    on_close={
+                        let picking = picking.clone();
+                        Callback::from(move |_| picking.set(false))
+                    }
+                />
+            }
+        </main>
+    }
+}

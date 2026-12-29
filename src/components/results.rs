@@ -9,7 +9,7 @@ use crate::{
     components::{
         game_provider::GameContext,
         theme_picker::ThemePicker,
-        ui::{avatar, clock, count, faces, icon, Icon, ThemeButton},
+        ui::{avatar, clock, count, faces, icon, join_names, Icon, ThemeButton},
     },
     game::Game,
     storage::{load_record, save_record},
@@ -28,8 +28,6 @@ pub struct Props {
 #[function_component(Results)]
 pub fn results(props: &Props) -> Html {
     let game = use_context::<GameContext>().unwrap();
-    let picking = use_state(|| false);
-    let title = use_node_ref();
     let alone = game.players.len() == 1;
 
     // Read before saving, to tell whether it was beaten.
@@ -41,16 +39,6 @@ pub fn results(props: &Props) -> Html {
         }
         old
     });
-
-    // The board is gone: tell a screen reader what came instead.
-    use_effect_with_deps(
-        |title| {
-            if let Some(title) = title.cast::<HtmlElement>() {
-                let _ = title.focus();
-            }
-        },
-        title.clone(),
-    );
 
     let theme = game.theme;
     let winners = game.winners();
@@ -69,8 +57,7 @@ pub fn results(props: &Props) -> Html {
                 .iter()
                 .map(|i| game.players[*i].name.as_str())
                 .collect();
-            let (last, others) = names.split_last().unwrap();
-            let names = format!("{} e {last}", others.join(", "));
+            let names = join_names(&names);
             (
                 "Empate!".to_string(),
                 format!("{names} empataram. Que tal desempatar?"),
@@ -99,10 +86,77 @@ pub fn results(props: &Props) -> Html {
         move |_| game.dispatch(Action::RestartGame)
     };
 
-    let position = THEMES.iter().position(|item| item == theme).unwrap_or(0);
-    let mut others = (1..THEMES.len()).map(|i| &THEMES[(position + i) % THEMES.len()]);
-    let next = others.next();
+    let next = theme_after(theme);
 
+    html! {
+        <ResultsPage
+            {heading}
+            {subtitle}
+            confetti={!draw}
+            {theme}
+            {next}
+            next_label="A seguir"
+            next_action={Some(("Jogar", next.name.to_string()))}
+            on_theme={Some(props.on_play_theme.clone())}
+        >
+            {scores}
+            <div class="choices">
+                <button type="button" class="btn btn-main" onclick={on_again}>
+                    {icon(Icon::Redo)}{again}
+                </button>
+                <button type="button" class="btn" onclick={props.on_leave.reform(|_| ())}>
+                    {icon(Icon::Home)}{"Início"}
+                </button>
+            </div>
+        </ResultsPage>
+    }
+}
+
+/// The one to suggest next.
+pub fn theme_after(theme: &'static Theme) -> &'static Theme {
+    let position = THEMES.iter().position(|item| item == theme).unwrap_or(0);
+    &THEMES[(position + 1) % THEMES.len()]
+}
+
+#[derive(Properties, PartialEq)]
+pub struct PageProps {
+    pub heading: String,
+    pub subtitle: String,
+    pub confetti: bool,
+    pub theme: &'static Theme,
+    pub next: &'static Theme,
+    pub next_label: &'static str,
+    /// The button for `next`, and what a wide screen adds to it.
+    #[prop_or_default]
+    pub next_action: Option<(&'static str, String)>,
+    /// `None`: this person does not choose.
+    #[prop_or_default]
+    pub on_theme: Option<Callback<&'static Theme>>,
+    pub children: Children,
+}
+
+/// What every end of game looks like, here and online.
+#[function_component(ResultsPage)]
+pub fn results_page(props: &PageProps) -> Html {
+    let picking = use_state(|| false);
+    let title = use_node_ref();
+
+    // The board is gone: tell a screen reader what came instead.
+    use_effect_with_deps(
+        |title| {
+            if let Some(title) = title.cast::<HtmlElement>() {
+                let _ = title.focus();
+            }
+        },
+        title.clone(),
+    );
+
+    let (theme, next) = (props.theme, props.next);
+    let position = THEMES.iter().position(|item| item == theme).unwrap_or(0);
+    let others = (1..THEMES.len())
+        .map(|i| &THEMES[(position + i) % THEMES.len()])
+        .filter(|item| *item != next)
+        .take(4);
     let open_picker = |open: bool| {
         let picking = picking.clone();
         Callback::from(move |_: ()| picking.set(open))
@@ -110,7 +164,7 @@ pub fn results(props: &Props) -> Html {
 
     html! {
         <main class="results">
-            if !draw {
+            if props.confetti {
                 <div class="confetti" aria-hidden="true">
                     {for (0..CONFETTI).map(|i| html! {
                         <i style={format!(
@@ -123,59 +177,51 @@ pub fn results(props: &Props) -> Html {
 
             <section class="results-panel">
                 <div>
-                    <h1 class="title" ref={title} tabindex="-1">{heading}</h1>
-                    <p>{subtitle}</p>
+                    <h1 class="title" ref={title} tabindex="-1">{&props.heading}</h1>
+                    <p>{&props.subtitle}</p>
                 </div>
-                {scores}
-                <div class="choices">
-                    <button type="button" class="btn btn-main" onclick={on_again}>
-                        {icon(Icon::Redo)}{again}
-                    </button>
-                    <button type="button" class="btn" onclick={props.on_leave.reform(|_| ())}>
-                        {icon(Icon::Home)}{"Início"}
-                    </button>
-                </div>
+                {for props.children.iter()}
             </section>
 
-            if let Some(next) = next {
-                <section class="results-themes">
-                    <div class="next-theme">
-                        <span class="hand" aria-hidden="true">{faces(next, 3)}</span>
-                        <div>
-                            <span>{"A seguir"}</span>
-                            <h2>{next.name}</h2>
-                            <span>{count(next.pairs as i64, "par", "pares")}</span>
-                        </div>
-                        <button
-                            type="button"
-                            class="btn"
-                            onclick={props.on_play_theme.reform(move |_| next)}
-                        >
-                            {"Jogar"}<span class="only-wide">{next.name}</span>{icon(Icon::Next)}
-                        </button>
+            <section class="results-themes">
+                <div class="next-theme">
+                    <span class="hand" aria-hidden="true">{faces(next, 3)}</span>
+                    <div>
+                        <span>{props.next_label}</span>
+                        <h2>{next.name}</h2>
+                        <span>{count(next.pairs as i64, "par", "pares")}</span>
                     </div>
+                    if let (Some((action, more)), Some(on_theme)) = (&props.next_action, &props.on_theme) {
+                        <button type="button" class="btn" onclick={on_theme.reform(move |_| next)}>
+                            {*action}<span class="only-wide">{more}</span>{icon(Icon::Next)}
+                        </button>
+                    }
+                </div>
+                if let Some(on_theme) = &props.on_theme {
                     <div class="other-themes">
                         <span class="only-wide">{"Ou outro tema"}</span>
                         <button type="button" class="btn" onclick={open_picker(true).reform(|_| ())}>
                             {icon(Icon::Search)}{"Todos os temas"}
                         </button>
                         <div class="theme-row only-wide">
-                            {for others.take(4).map(|theme| html! {
-                                <ThemeButton
-                                    key={theme.id}
-                                    {theme}
-                                    on_pick={props.on_play_theme.clone()}
-                                />
+                            {for others.map(|theme| html! {
+                                <ThemeButton key={theme.id} {theme} on_pick={on_theme.clone()} />
                             })}
                         </div>
                     </div>
-                </section>
-            }
+                }
+            </section>
 
-            if *picking {
+            if let (true, Some(on_theme)) = (*picking, &props.on_theme) {
                 <ThemePicker
                     selected={theme}
-                    on_pick={props.on_play_theme.clone()}
+                    on_pick={
+                        let (picking, on_theme) = (picking.clone(), on_theme.clone());
+                        Callback::from(move |theme| {
+                            picking.set(false);
+                            on_theme.emit(theme);
+                        })
+                    }
                     on_close={open_picker(false)}
                 />
             }

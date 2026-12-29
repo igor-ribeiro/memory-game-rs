@@ -1,14 +1,33 @@
-use rules::local::Action;
 use web_sys::HtmlImageElement;
 use yew::prelude::*;
 
-use crate::components::game_provider::GameContext;
+use crate::theme::Theme;
+
+#[derive(Clone, PartialEq)]
+pub struct CardFace {
+    /// `None`: this device does not know it yet.
+    pub value: Option<usize>,
+    pub flipped: bool,
+    pub found: bool,
+}
+
+#[derive(Properties, PartialEq)]
+pub struct Props {
+    pub theme: &'static Theme,
+    pub cards: Vec<CardFace>,
+    pub done: bool,
+    /// Another number deals the cards again.
+    #[prop_or_default]
+    pub deal: u32,
+    pub on_flip: Callback<usize>,
+}
 
 #[function_component(Board)]
-pub fn board() -> Html {
-    let game = use_context::<GameContext>().unwrap();
-    let theme = game.theme;
+pub fn board(props: &Props) -> Html {
+    let theme = props.theme;
     let (cols, rows) = theme.board_grid();
+    // Online, a card that turns back loses its value at once: it still shows while turning.
+    let shown = use_mut_ref(Vec::new);
 
     use_effect_with_deps(
         |theme| {
@@ -19,23 +38,25 @@ pub fn board() -> Html {
         theme,
     );
 
-    let cards = game.cards().enumerate().map(|(position, card)| {
+    let mut shown = shown.borrow_mut();
+    shown.resize(props.cards.len(), 0);
+
+    let cards = props.cards.iter().enumerate().map(|(position, card)| {
+        let value = card.value.unwrap_or(shown[position]);
+        shown[position] = value;
         let number = position + 1;
         let label = if card.found {
-            format!("Carta {number}, figura {}, par encontrado", card.value + 1)
+            format!("Carta {number}, figura {}, par encontrado", value + 1)
         } else if card.flipped {
-            format!("Carta {number}, figura {}", card.value + 1)
+            format!("Carta {number}, figura {}", value + 1)
         } else {
             format!("Carta {number}, virada para baixo")
         };
-        let onclick = {
-            let game = game.clone();
-            move |_| game.dispatch(Action::FlipCard(position))
-        };
+        let onclick = props.on_flip.reform(move |_: MouseEvent| position);
 
         html! {
             <button
-                key={format!("{}-{position}", game.shuffles)}
+                key={format!("{}-{position}", props.deal)}
                 type="button"
                 class="card"
                 style={format!("--position: {position}")}
@@ -45,7 +66,7 @@ pub fn board() -> Html {
                 {onclick}
             >
                 <span class="card-front" aria-hidden="true">
-                    <span class="face" style={theme.face_style(card.value as i32)}></span>
+                    <span class="face" style={theme.face_style(value as i32)}></span>
                 </span>
                 <span class="card-back" aria-hidden="true">{number}</span>
             </button>
@@ -58,7 +79,7 @@ pub fn board() -> Html {
             <div
                 class="board-cards"
                 style={format!("--long: {cols}; --short: {rows}")}
-                data-done={game.board_done.to_string()}
+                data-done={props.done.to_string()}
             >
                 {for cards}
             </div>

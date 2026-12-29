@@ -4,7 +4,7 @@ use yew::prelude::*;
 
 use crate::{
     components::{
-        board::Board,
+        board::{Board, CardFace},
         game_provider::GameContext,
         results::Results,
         ui::{avatar, clock, icon, Dialog, Icon},
@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// The last pair stays up this long before the results.
-const BOARD_DONE_MS: u32 = 1200;
+pub const BOARD_DONE_MS: u32 = 1200;
 
 #[derive(Properties, PartialEq)]
 pub struct Props {
@@ -67,6 +67,10 @@ pub fn game_screen(props: &Props) -> Html {
     let send = |action: Action| {
         let game = game.clone();
         Callback::from(move |_: ()| game.dispatch(action))
+    };
+    let on_flip = {
+        let game = game.clone();
+        Callback::from(move |card| game.dispatch(Action::FlipCard(card)))
     };
     let restart = send(Action::RestartGame);
     let peek = send(Action::FlashCards);
@@ -161,7 +165,17 @@ pub fn game_screen(props: &Props) -> Html {
                 <p>{subtitle}</p>
             </div>
             <ul class="game-tiles">{tiles}</ul>
-            <Board />
+            <Board
+                {theme}
+                cards={game.cards().map(|card| CardFace {
+                    value: Some(card.value),
+                    flipped: card.flipped,
+                    found: card.found,
+                }).collect::<Vec<_>>()}
+                done={game.board_done}
+                deal={game.shuffles}
+                {on_flip}
+            />
             <div class="game-actions">
                 {peek_button("Espiar as cartas", "only-wide")}
                 <button type="button" class="btn only-wide" onclick={restart.reform(|_| ())}>
@@ -265,12 +279,13 @@ fn turn_change(game: &GameContext, on_start: Callback<()>) -> Html {
 }
 
 #[derive(Properties, PartialEq)]
-struct ClockProps {
-    started_at: i64,
+pub struct ClockProps {
+    /// Still to come: shows zero.
+    pub started_at: i64,
 }
 
 #[function_component(Clock)]
-fn running_clock(ClockProps { started_at }: &ClockProps) -> Html {
+pub fn running_clock(ClockProps { started_at }: &ClockProps) -> Html {
     let tick = use_force_update();
     use_effect_with_deps(
         move |_| {
@@ -280,5 +295,5 @@ fn running_clock(ClockProps { started_at }: &ClockProps) -> Html {
         (),
     );
 
-    html! { {clock((now() - started_at) / 1000)} }
+    html! { {clock((now() - started_at).max(0) / 1000)} }
 }

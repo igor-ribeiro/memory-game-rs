@@ -1,4 +1,6 @@
 use rules::Mode;
+use wasm_bindgen::{prelude::Closure, JsCast};
+use web_sys::window;
 use yew::prelude::*;
 
 use crate::{
@@ -7,44 +9,78 @@ use crate::{
         game_screen::GameScreen,
         lobby::Lobby,
         names_dialog::{default_name, NamesDialog},
+        online_enter::OnlineEnter,
+        online_room::OnlineRoom,
         sounds::Sounds,
         theme_picker::ThemePicker,
     },
-    storage::{load_names, save_names},
+    link::{self, code_in_address},
+    online::{self, Problem},
+    storage::{load_names, load_online_name, save_names},
     theme::{Theme, THEMES},
 };
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Who {
+    Alone,
+    Group,
+    Online,
+}
 
 /// What the next game will be.
 #[derive(Clone, PartialEq)]
 pub struct Setup {
-    pub group: bool,
+    pub who: Who,
     pub mode: Mode,
     pub theme: &'static Theme,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Screen {
     Lobby,
     Themes,
     Names,
     /// The number tells one game from the next.
     Game(u32),
+    /// To enter or create a room. The problem is why the last one closed.
+    OnlineEnter {
+        code: String,
+        problem: Option<Problem>,
+    },
+    Room {
+        code: String,
+        name: String,
+    },
+}
+
+/// A room's link opens the room, once this device knows the player's name.
+fn first_screen() -> Screen {
+    let Some(code) = online::server().and_then(|_| code_in_address()) else {
+        return Screen::Lobby;
+    };
+    match online::saved_name(&code).unwrap_or_else(load_online_name) {
+        name if name.is_empty() => Screen::OnlineEnter {
+            code,
+            problem: None,
+        },
+        name => Screen::Room { code, name },
+    }
 }
 
 #[function_component(App)]
 pub fn app() -> Html {
     let setup = use_state(|| Setup {
-        group: false,
+        who: Who::Alone,
         mode: Mode::Points,
         theme: &THEMES[0],
     });
     // As typed: an empty one is shown as "Jogador 1".
     let names = use_state(load_names);
-    let screen = use_state(|| Screen::Lobby);
+    let screen = use_state(first_screen);
 
     let go = |to: Screen| {
         let screen = screen.clone();
-        Callback::from(move |_: ()| screen.set(to))
+        Callback::from(move |_: ()| screen.set(to.clone()))
     };
     let on_change = {
         let setup = setup.clone();
@@ -57,7 +93,7 @@ pub fn app() -> Html {
                 theme,
                 ..(*setup).clone()
             });
-            screen.set(to);
+            screen.set(to.clone());
         })
     };
     let on_start = {
@@ -69,8 +105,50 @@ pub fn app() -> Html {
         })
     };
 
-    let content = if let Screen::Game(number) = *screen {
-        let players = if setup.group {
+    // A link pasted over this page only changes the end of the address.
+    use_effect_with_deps(
+        |_| {
+            let listener = Closure::<dyn Fn()>::new(link::reload);
+            let window = window().unwrap();
+            window
+                .add_event_listener_with_callback("hashchange", listener.as_ref().unchecked_ref())
+                .unwrap();
+            listener.forget();
+        },
+        (),
+    );
+
+    let content = if let Screen::OnlineEnter { code, problem } = &*screen {
+        html! {
+            <OnlineEnter
+                code={code.clone()}
+                problem={*problem}
+                on_enter={
+                    let screen = screen.clone();
+                    Callback::from(move |(code, name)| screen.set(Screen::Room { code, name }))
+                }
+                on_leave={go(Screen::Lobby)}
+            />
+        }
+    } else if let Screen::Room { code, name } = &*screen {
+        html! {
+            <OnlineRoom
+                code={code.clone()}
+                name={name.clone()}
+                mode={setup.mode}
+                theme={setup.theme}
+                on_leave={go(Screen::Lobby)}
+                on_problem={
+                    let (screen, code) = (screen.clone(), code.clone());
+                    Callback::from(move |problem| screen.set(Screen::OnlineEnter {
+                        code: code.clone(),
+                        problem: Some(problem),
+                    }))
+                }
+            />
+        }
+    } else if let Screen::Game(number) = *screen {
+        let players = if setup.who == Who::Group {
             names
                 .iter()
                 .enumerate()
@@ -92,10 +170,13 @@ pub fn app() -> Html {
             </GameProvider>
         }
     } else {
-        let play = go(if setup.group {
-            Screen::Names
-        } else {
-            Screen::Game(0)
+        let play = go(match setup.who {
+            Who::Alone => Screen::Game(0),
+            Who::Group => Screen::Names,
+            Who::Online => Screen::OnlineEnter {
+                code: String::new(),
+                problem: None,
+            },
         });
 
         html! {

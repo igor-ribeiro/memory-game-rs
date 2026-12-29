@@ -2,8 +2,9 @@ use rules::Mode;
 use yew::prelude::*;
 
 use crate::{
-    app::Setup,
+    app::{Setup, Who},
     components::ui::{count, faces, icon, Icon, ThemeButton},
+    online,
     theme::{Theme, THEMES},
 };
 
@@ -36,8 +37,8 @@ pub fn lobby(props: &Props) -> Html {
             </button>
         }
     };
-    let group = |group| Setup {
-        group,
+    let who = |who| Setup {
+        who,
         ..setup.clone()
     };
     let mode = |mode| Setup {
@@ -76,8 +77,11 @@ pub fn lobby(props: &Props) -> Html {
                         <span class="tag">{count(theme.pairs as i64, "par", "pares")}</span>
                     </div>
                     <div class="segments" role="group" aria-label="Quem joga">
-                        {option("Sozinho", Icon::One, !setup.group, group(false))}
-                        {option("Em grupo", Icon::Group, setup.group, group(true))}
+                        {option("Sozinho", Icon::One, setup.who == Who::Alone, who(Who::Alone))}
+                        {option("Em grupo", Icon::Group, setup.who == Who::Group, who(Who::Group))}
+                        if online::server().is_some() {
+                            {option("Online", Icon::Net, setup.who == Who::Online, who(Who::Online))}
+                        }
                     </div>
                     <div class="segments" role="group" aria-label="Pontuação">
                         {option("Pontos", Icon::Star, setup.mode == Mode::Points, mode(Mode::Points))}

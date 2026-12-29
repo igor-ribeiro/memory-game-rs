@@ -6,6 +6,7 @@ use web_sys::{window, Storage};
 use crate::theme::Theme;
 
 const NAMES: &str = "memory-game:names";
+const ONLINE_NAME: &str = "memory-game:online-name";
 
 fn storage() -> Option<Storage> {
     window()?.local_storage().ok()?
@@ -35,6 +36,14 @@ pub fn load_names() -> Vec<String> {
 
 pub fn save_names(names: &[String]) {
     write(NAMES, &names.join("\n"));
+}
+
+pub fn load_online_name() -> String {
+    read(ONLINE_NAME).unwrap_or_default()
+}
+
+pub fn save_online_name(name: &str) {
+    write(ONLINE_NAME, name);
 }
 
 /// The record depends on the number of pairs, so a theme that grows starts over.
