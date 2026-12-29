@@ -1469,6 +1469,28 @@ dialog {
   padding: 0 12px;
 }
 
+/* ---------- Language ---------- */
+
+.lobby-header .language,
+.online-header .language {
+  width: 104px;
+  flex: none;
+  margin-left: auto;
+
+  button {
+    min-height: 42px;
+    font-size: 15px;
+  }
+}
+
+.lobby-header .language + .btn {
+  margin-left: 0;
+}
+
+.game-actions .language button {
+  min-height: 42px;
+}
+
 /* ---------- Narrower windows ---------- */
 
 .lobby-setup .segments {
@@ -2148,6 +2170,18 @@ dialog {
 @media (min-width: 768px) and (max-width: 820px) {
   .other-themes > span {
     display: none;
+  }
+}
+
+/* The language switch takes the place of the logo. */
+@media (max-width: 400px) {
+  .logo {
+    display: none;
+  }
+
+  .lobby-header .language,
+  .online-header .language {
+    width: 88px;
   }
 }
 

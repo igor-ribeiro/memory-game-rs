@@ -64,9 +64,9 @@ pub fn can_share() -> bool {
 }
 
 /// Opens the device's own list of apps. Closing it is fine too.
-pub async fn share(link: &str) {
+pub async fn share(link: &str, title: &str) {
     let data = js_sys::Object::new();
-    let _ = Reflect::set(&data, &"title".into(), &"Jogo da memória".into());
+    let _ = Reflect::set(&data, &"title".into(), &title.into());
     let _ = Reflect::set(&data, &"url".into(), &link.into());
     if let Ok(done) = js_share(&data) {
         let _ = JsFuture::from(done).await;

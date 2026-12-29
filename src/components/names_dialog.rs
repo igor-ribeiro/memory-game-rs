@@ -2,11 +2,10 @@ use rules::local::MAX_PLAYERS;
 use web_sys::HtmlInputElement;
 use yew::prelude::*;
 
-use crate::components::ui::{avatar, icon, Dialog, Icon};
-
-pub fn default_name(player: usize) -> String {
-    format!("Jogador {}", player + 1)
-}
+use crate::{
+    components::ui::{avatar, icon, Dialog, Icon},
+    text::use_text,
+};
 
 #[derive(Properties, PartialEq)]
 pub struct Props {
@@ -17,6 +16,7 @@ pub struct Props {
 
 #[function_component(NamesDialog)]
 pub fn names_dialog(props: &Props) -> Html {
+    let t = use_text();
     let names = use_state(|| props.names.clone());
 
     let edit = |change: Box<dyn Fn(&mut Vec<String>)>| {
@@ -40,22 +40,18 @@ pub fn names_dialog(props: &Props) -> Html {
         let remove = edit(Box::new(move |names| {
             names.remove(i);
         }));
-        let shown = if name.trim().is_empty() {
-            default_name(i)
-        } else {
-            name.clone()
-        };
+        let shown = t.name_or_player(name, i);
 
         html! {
             <div class="names-player">
-                {avatar(shown.trim(), i)}
+                {avatar(&shown, i)}
                 <input
                     class="field"
                     type="text"
                     maxlength="12"
                     autocomplete="off"
-                    aria-label={format!("Nome do jogador {}", i + 1)}
-                    placeholder={default_name(i)}
+                    aria-label={(t.name_of_player)(i + 1)}
+                    placeholder={(t.player)(i + 1)}
                     value={name.clone()}
                     {oninput}
                 />
@@ -63,7 +59,7 @@ pub fn names_dialog(props: &Props) -> Html {
                     <button
                         type="button"
                         class="btn btn-icon"
-                        aria-label={format!("Remover {}", shown.trim())}
+                        aria-label={(t.remove)(&shown)}
                         onclick={move |_| remove()}
                     >
                         {icon(Icon::Close)}
@@ -85,24 +81,24 @@ pub fn names_dialog(props: &Props) -> Html {
     };
 
     html! {
-        <Dialog label="Quem vai jogar?" on_close={props.on_close.clone()}>
+        <Dialog label={t.who_will_play} on_close={props.on_close.clone()}>
             <form class="stack" {onsubmit}>
                 <div>
-                    <h2 class="title">{"Quem vai jogar?"}</h2>
-                    <p>{format!("De 2 a {MAX_PLAYERS} pessoas, neste aparelho. O primeiro da lista começa.")}</p>
+                    <h2 class="title">{t.who_will_play}</h2>
+                    <p>{(t.names_hint)(MAX_PLAYERS)}</p>
                 </div>
                 <div class="names">
                     {for players}
                     if names.len() < MAX_PLAYERS {
                         <button type="button" class="btn" onclick={move |_| add()}>
-                            {icon(Icon::Plus)}{"Adicionar jogador"}
+                            {icon(Icon::Plus)}{t.add_player}
                         </button>
                     }
                 </div>
                 <div class="choices choices-row">
                     // Focus starts here: on a phone, a field would open the keyboard.
-                    <button type="submit" class="btn btn-main" autofocus=true>{"Começar"}</button>
-                    <button type="button" class="btn" onclick={props.on_close.reform(|_| ())}>{"Voltar"}</button>
+                    <button type="submit" class="btn btn-main" autofocus=true>{t.start}</button>
+                    <button type="button" class="btn" onclick={props.on_close.reform(|_| ())}>{t.back}</button>
                 </div>
             </form>
         </Dialog>

@@ -5,6 +5,8 @@ use rules::online::{Phase, View};
 use wasm_bindgen::prelude::*;
 use yew::prelude::*;
 
+use crate::text::{use_text, Text};
+
 mod js {
     use super::*;
 
@@ -13,7 +15,7 @@ mod js {
         pub fn deal(cards: usize);
         pub fn flip(card: usize, second: bool, mine: bool);
         #[wasm_bindgen(js_name = "match")]
-        pub fn found(a: usize, b: usize, streak: u32, left: usize, mine: bool);
+        pub fn found(a: usize, b: usize, streak: u32, left: usize, mine: bool, word: &str);
         pub fn miss(a: usize, b: usize, mine: bool);
         pub fn turn(soon: bool);
         pub fn peek();
@@ -182,7 +184,7 @@ impl Watcher {
     }
 }
 
-fn play(moment: Moment) {
+fn play(moment: Moment, t: &Text) {
     match moment {
         Moment::Deal(cards) => js::deal(cards),
         Moment::Flip { card, second, mine } => js::flip(card, second, mine),
@@ -191,7 +193,14 @@ fn play(moment: Moment) {
             streak,
             left,
             mine,
-        } => js::found(a, b, streak, left, mine),
+        } => {
+            let word = if streak > 1 {
+                (t.streak)(streak)
+            } else {
+                String::new()
+            };
+            js::found(a, b, streak, left, mine, &word)
+        }
         Moment::Miss {
             cards: (a, b),
             mine,
@@ -205,13 +214,17 @@ fn play(moment: Moment) {
 /// Call it with every new state of the board. `None`: no board on the screen.
 #[hook]
 pub fn use_effects(snapshot: Option<Snapshot>) {
+    let t = use_text();
     let watcher = use_mut_ref(Watcher::default);
 
     use_effect_with_deps(
         move |snapshot: &Option<Snapshot>| {
             let mut watcher = watcher.borrow_mut();
             match snapshot {
-                Some(snapshot) => watcher.see(snapshot).into_iter().for_each(play),
+                Some(snapshot) => watcher
+                    .see(snapshot)
+                    .into_iter()
+                    .for_each(|moment| play(moment, t)),
                 None => *watcher = Watcher::default(),
             }
         },

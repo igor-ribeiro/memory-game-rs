@@ -5,18 +5,17 @@ use yew::prelude::*;
 
 use crate::{
     components::{
-        game_provider::GameProvider,
-        game_screen::GameScreen,
-        lobby::Lobby,
-        names_dialog::{default_name, NamesDialog},
-        online_enter::OnlineEnter,
-        online_room::OnlineRoom,
+        game_provider::GameProvider, game_screen::GameScreen, lobby::Lobby,
+        names_dialog::NamesDialog, online_enter::OnlineEnter, online_room::OnlineRoom,
         theme_picker::ThemePicker,
     },
     game::Game,
     link::{self, code_in_address},
     online::{self, Problem},
-    storage::{clear_game, load_game, load_names, load_online_name, save_names},
+    storage::{
+        clear_game, load_game, load_lang, load_names, load_online_name, save_lang, save_names,
+    },
+    text::{Lang, Language},
     theme::{Theme, THEMES},
 };
 
@@ -82,8 +81,39 @@ fn first_screen() -> Screen {
     }
 }
 
+/// Everything, in the language of this device.
 #[function_component(App)]
 pub fn app() -> Html {
+    let lang = use_state(|| load_lang().unwrap_or_else(Lang::of_browser));
+
+    use_effect_with_deps(
+        |lang| {
+            let document = window().unwrap().document().unwrap();
+            document.set_title(lang.text().title);
+            if let Some(html) = document.document_element() {
+                let _ = html.set_attribute("lang", lang.text().tag);
+            }
+        },
+        *lang,
+    );
+
+    let language = Language {
+        lang: *lang,
+        set: Callback::from(move |next| {
+            save_lang(next);
+            lang.set(next);
+        }),
+    };
+
+    html! {
+        <ContextProvider<Language> context={language}>
+            <Screens />
+        </ContextProvider<Language>>
+    }
+}
+
+#[function_component(Screens)]
+fn screens() -> Html {
     let screen = use_state(first_screen);
     let setup = use_state(|| match &*screen {
         Screen::Game {
@@ -103,7 +133,7 @@ pub fn app() -> Html {
             theme: &THEMES[0],
         },
     });
-    // As typed: an empty one is shown as "Jogador 1".
+    // As typed: an empty one is shown as "Jogador 1", in the language of the moment.
     let names = use_state(load_names);
 
     let go = |to: Screen| {
@@ -177,16 +207,9 @@ pub fn app() -> Html {
         }
     } else if let Screen::Game { number, saved } = &*screen {
         let players = if setup.who == Who::Group {
-            names
-                .iter()
-                .enumerate()
-                .map(|(i, name)| match name.as_str() {
-                    "" => default_name(i),
-                    name => name.to_string(),
-                })
-                .collect()
+            (*names).clone()
         } else {
-            vec!["Você".to_string()]
+            vec![String::new()]
         };
 
         html! {

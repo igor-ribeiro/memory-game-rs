@@ -5,12 +5,14 @@ use web_sys::{window, Storage};
 
 use crate::{
     game::{now, Game},
+    text::Lang,
     theme::Theme,
 };
 
 const NAMES: &str = "memory-game:names";
 const GAME: &str = "memory-game:game";
 const ONLINE_NAME: &str = "memory-game:online-name";
+const LANGUAGE: &str = "memory-game:language";
 
 fn storage() -> Option<Storage> {
     window()?.local_storage().ok()?
@@ -74,6 +76,23 @@ pub fn load_online_name() -> String {
 
 pub fn save_online_name(name: &str) {
     write(ONLINE_NAME, name);
+}
+
+/// `None` until someone chooses.
+pub fn load_lang() -> Option<Lang> {
+    match read(LANGUAGE)?.as_str() {
+        "pt" => Some(Lang::Pt),
+        "en" => Some(Lang::En),
+        _ => None,
+    }
+}
+
+pub fn save_lang(lang: Lang) {
+    let lang = match lang {
+        Lang::Pt => "pt",
+        Lang::En => "en",
+    };
+    write(LANGUAGE, lang);
 }
 
 /// The record depends on the number of pairs, so a theme that grows starts over.

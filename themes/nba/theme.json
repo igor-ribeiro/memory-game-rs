@@ -1,1 +1,1 @@
-{ "name": "NBA", "enabled": true }
+{ "name": { "pt": "NBA", "en": "NBA" }, "enabled": true }

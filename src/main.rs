@@ -5,6 +5,7 @@ mod game;
 mod link;
 mod online;
 mod storage;
+mod text;
 mod theme;
 
 use app::App;

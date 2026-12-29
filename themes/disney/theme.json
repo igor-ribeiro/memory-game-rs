@@ -1,1 +1,1 @@
-{ "name": "Disney", "enabled": true }
+{ "name": { "pt": "Disney", "en": "Disney" }, "enabled": true }

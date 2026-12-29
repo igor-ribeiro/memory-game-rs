@@ -4,11 +4,13 @@ use yew::prelude::*;
 use crate::{
     app::{Setup, Who},
     components::{
+        language_switch::LanguageSwitch,
         sound_button::SoundButton,
-        ui::{count, faces, icon, Icon, ThemeButton},
+        ui::{faces, icon, Icon, ThemeButton},
     },
     online,
-    theme::{Theme, THEMES},
+    text::use_text,
+    theme::{themes, Theme, THEMES},
 };
 
 #[derive(Properties, PartialEq)]
@@ -27,6 +29,7 @@ pub fn lobby(props: &Props) -> Html {
         on_themes,
         on_play,
     } = props;
+    let t = use_text();
     let theme = setup.theme;
 
     let option = |label: &str, image: Icon, selected: bool, next: Setup| {
@@ -60,7 +63,7 @@ pub fn lobby(props: &Props) -> Html {
     let play = |class: &'static str| {
         html! {
             <button type="button" class={classes!("btn", "btn-main", class)} onclick={on_play.reform(|_| ())}>
-                {"Jogar"}
+                {t.play}
             </button>
         }
     };
@@ -69,7 +72,8 @@ pub fn lobby(props: &Props) -> Html {
         <main class="lobby">
             <header class="lobby-header">
                 <span class="logo" aria-hidden="true">{faces(&THEMES[0], 2)}</span>
-                <h1>{"Jogo da memória"}</h1>
+                <h1>{t.title}</h1>
+                <LanguageSwitch />
                 <SoundButton icon_only=true />
             </header>
 
@@ -77,19 +81,19 @@ pub fn lobby(props: &Props) -> Html {
                 <div class="fan" aria-hidden="true">{faces(theme, 5)}</div>
                 <section class="lobby-setup">
                     <div class="lobby-theme">
-                        <h2>{theme.name}</h2>
-                        <span class="tag">{count(theme.pairs as i64, "par", "pares")}</span>
+                        <h2>{theme.name(t.lang)}</h2>
+                        <span class="tag">{(t.pairs)(theme.pairs as i64)}</span>
                     </div>
-                    <div class="segments" role="group" aria-label="Quem joga">
-                        {option("Sozinho", Icon::One, setup.who == Who::Alone, who(Who::Alone))}
-                        {option("Em grupo", Icon::Group, setup.who == Who::Group, who(Who::Group))}
+                    <div class="segments" role="group" aria-label={t.who_plays}>
+                        {option(t.alone, Icon::One, setup.who == Who::Alone, who(Who::Alone))}
+                        {option(t.group, Icon::Group, setup.who == Who::Group, who(Who::Group))}
                         if online::server().is_some() {
-                            {option("Online", Icon::Net, setup.who == Who::Online, who(Who::Online))}
+                            {option(t.online, Icon::Net, setup.who == Who::Online, who(Who::Online))}
                         }
                     </div>
-                    <div class="segments" role="group" aria-label="Pontuação">
-                        {option("Pontos", Icon::Star, setup.mode == Mode::Points, mode(Mode::Points))}
-                        {option("Tempo", Icon::Clock, setup.mode == Mode::Time, mode(Mode::Time))}
+                    <div class="segments" role="group" aria-label={t.scoring}>
+                        {option(t.points, Icon::Star, setup.mode == Mode::Points, mode(Mode::Points))}
+                        {option(t.time, Icon::Clock, setup.mode == Mode::Time, mode(Mode::Time))}
                     </div>
                     {play("only-wide")}
                 </section>
@@ -97,13 +101,13 @@ pub fn lobby(props: &Props) -> Html {
 
             <section class="lobby-themes">
                 <div class="lobby-themes-title">
-                    <h2>{"Escolha o tema"}</h2>
+                    <h2>{t.pick_theme}</h2>
                     <button type="button" class="btn" onclick={on_themes.reform(|_| ())}>
-                        {icon(Icon::Search)}{format!("Todos os {} temas", THEMES.len())}
+                        {icon(Icon::Search)}{(t.all_n_themes)(THEMES.len())}
                     </button>
                 </div>
                 <div class="theme-row">
-                    {for THEMES.iter().map(|item| html! {
+                    {for themes(t.lang).into_iter().map(|item| html! {
                         <ThemeButton
                             key={item.id}
                             theme={item}

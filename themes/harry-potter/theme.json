@@ -1,1 +1,1 @@
-{ "name": "Harry Potter", "enabled": true }
+{ "name": { "pt": "Harry Potter", "en": "Harry Potter" }, "enabled": true }

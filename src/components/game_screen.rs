@@ -6,6 +6,7 @@ use crate::{
     components::{
         board::{Board, CardFace, Finder},
         game_provider::GameContext,
+        language_switch::LanguageSwitch,
         results::Results,
         sound_button::SoundButton,
         ui::{avatar, clock, icon, Dialog, Icon},
@@ -13,6 +14,7 @@ use crate::{
     effects::{use_effects, Snapshot},
     game::now,
     storage::load_record,
+    text::{use_text, Text},
     theme::Theme,
 };
 
@@ -27,6 +29,7 @@ pub struct Props {
 
 #[function_component(GameScreen)]
 pub fn game_screen(props: &Props) -> Html {
+    let t = use_text();
     let game = use_context::<GameContext>().unwrap();
     let menu_open = use_state(|| false);
     // A game opened again when done goes straight to what comes next.
@@ -69,8 +72,9 @@ pub fn game_screen(props: &Props) -> Html {
     let alone = game.players.len() == 1;
     let timed = game.mode == Mode::Time;
     let player = &game.players[game.turn];
+    let name = |i: usize| t.name_or_player(&game.players[i].name, i);
     let found = game.cards().filter(|card| card.found).count() / 2;
-    let pairs = format!("{found} de {}", theme.pairs);
+    let all = theme.pairs as usize;
 
     let send = |action: Action| {
         let game = game.clone();
@@ -84,12 +88,15 @@ pub fn game_screen(props: &Props) -> Html {
     let peek = send(Action::FlashCards);
 
     let (title, subtitle) = if alone {
-        let mode = if timed { "por tempo" } else { "por pontos" };
-        ("Sozinho".to_string(), format!("{}, {mode}", theme.name))
+        let mode = if timed { t.time_mode } else { t.points_mode };
+        (
+            t.alone.to_string(),
+            format!("{}, {mode}", theme.name(t.lang)),
+        )
     } else if timed && game.board_done {
-        ("Troca de vez".to_string(), theme.name.to_string())
+        (t.next_player.to_string(), theme.name(t.lang).to_string())
     } else {
-        (format!("Vez de {}", player.name), format!("{pairs} pares"))
+        ((t.turn_of)(&name(game.turn)), (t.pairs_of)(found, all))
     };
 
     let tiles: Html = if alone {
@@ -99,19 +106,19 @@ pub fn game_screen(props: &Props) -> Html {
             } else {
                 record.to_string()
             };
-            stat(Icon::Crown, "Recorde", html! { {record} }, "only-wide")
+            stat(Icon::Crown, t.record, html! { {record} }, "only-wide")
         });
         let first = if timed {
             let time = match (game.run_started_at, player.time) {
                 (Some(started_at), _) => html! { <Clock {started_at} /> },
                 (None, time) => html! { {clock(time.unwrap_or(0))} },
             };
-            stat(Icon::Clock, "Tempo", time, "")
+            stat(Icon::Clock, t.time, time, "")
         } else {
-            stat(Icon::Redo, "Jogadas", html! { {player.attempts} }, "")
+            stat(Icon::Redo, t.moves_label, html! { {player.attempts} }, "")
         };
 
-        html! { <>{first}{stat(Icon::Star, "Pares", html! { <span data-score="">{pairs}</span> }, "")}{for record}</> }
+        html! { <>{first}{stat(Icon::Star, t.pairs_label, html! { <span data-score="">{(t.of)(found, all)}</span> }, "")}{for record}</> }
     } else {
         game.players
             .iter()
@@ -121,20 +128,21 @@ pub fn game_screen(props: &Props) -> Html {
                 let playing = i == game.turn && !(timed && game.board_done);
                 let (state, value) = if timed {
                     match (game.run_started_at.filter(|_| playing), player.time) {
-                        (Some(started_at), _) => ("Jogando", html! { <Clock {started_at} /> }),
-                        (None, Some(time)) => ("Terminou", html! { {clock(time)} }),
-                        (None, None) if playing => ("Jogando", html! { {clock(0)} }),
-                        (None, None) => ("Depois", html! { {clock(0)} }),
+                        (Some(started_at), _) => (t.playing, html! { <Clock {started_at} /> }),
+                        (None, Some(time)) => (t.finished, html! { {clock(time)} }),
+                        (None, None) if playing => (t.playing, html! { {clock(0)} }),
+                        (None, None) => (t.later, html! { {clock(0)} }),
                     }
                 } else {
-                    let state = if playing { "Jogando" } else { "Esperando" };
+                    let state = if playing { t.playing } else { t.waiting };
                     (state, html! { {player.points} })
                 };
 
+                let name = name(i);
                 html! {
                     <li class="info player" data-active={playing.to_string()}>
-                        {avatar(&player.name, i)}
-                        <span class="player-name">{&player.name}</span>
+                        {avatar(&name, i)}
+                        <span class="player-name">{name}</span>
                         <span class="player-state">{state}</span>
                         <span class="player-value" data-score={(playing && !timed).then_some("")}>{value}</span>
                     </li>
@@ -186,7 +194,7 @@ pub fn game_screen(props: &Props) -> Html {
                     vec![]
                 } else {
                     game.cards().map(|card| card.found_by.map(|player| Finder {
-                        name: game.players[player].name.clone(),
+                        name: name(player),
                         player,
                     })).collect::<Vec<_>>()
                 }}
@@ -194,25 +202,26 @@ pub fn game_screen(props: &Props) -> Html {
                 {on_flip}
             />
             <div class="game-actions">
-                {peek_button("Espiar as cartas", "only-wide")}
+                {peek_button(t.spy_cards, "only-wide")}
                 <button type="button" class="btn only-wide" onclick={restart.reform(|_| ())}>
-                    {icon(Icon::Redo)}{"Recomeçar"}
+                    {icon(Icon::Redo)}{t.restart}
                 </button>
                 <SoundButton class="only-wide" />
+                <LanguageSwitch class="only-wide" />
                 if !game.started {
-                    {peek_button("Espiar", "only-compact")}
+                    {peek_button(t.spy, "only-compact")}
                 }
                 <button
                     type="button"
                     class={classes!("btn", (!game.started).then_some("only-wide"))}
                     onclick={leave.clone()}
                 >
-                    {icon(Icon::Back)}{"Sair"}
+                    {icon(Icon::Back)}{t.leave}
                 </button>
                 <button
                     type="button"
                     class="btn btn-icon only-compact"
-                    aria-label="Mais opções"
+                    aria-label={t.more_options}
                     onclick={set_menu(true).reform(|_| ())}
                 >
                     {icon(Icon::Menu)}
@@ -220,14 +229,14 @@ pub fn game_screen(props: &Props) -> Html {
             </div>
 
             if *menu_open {
-                <Dialog label="Opções" on_close={set_menu(false)}>
+                <Dialog label={t.options} on_close={set_menu(false)}>
                     <div class="stack">
                         <div class="menu-title">
-                            <h2 class="title">{"Opções"}</h2>
+                            <h2 class="title">{t.options}</h2>
                             <button
                                 type="button"
                                 class="btn btn-icon"
-                                aria-label="Fechar"
+                                aria-label={t.close}
                                 onclick={set_menu(false).reform(|_| ())}
                             >
                                 {icon(Icon::Close)}
@@ -240,23 +249,24 @@ pub fn game_screen(props: &Props) -> Html {
                             onclick={menu_action(&peek)}
                         >
                             {icon(Icon::Eye)}
-                            <span>{"Espiar as cartas"}<small>{"Só antes da primeira carta"}</small></span>
+                            <span>{t.spy_cards}<small>{t.spy_hint}</small></span>
                         </button>
                         <button type="button" class="btn menu-item" onclick={menu_action(&restart)}>
                             {icon(Icon::Redo)}
-                            <span>{"Recomeçar"}<small>{"Embaralha e zera o placar"}</small></span>
+                            <span>{t.restart}<small>{t.restart_hint}</small></span>
                         </button>
                         <SoundButton class="menu-item" />
+                        <LanguageSwitch />
                         <button type="button" class="btn menu-item" onclick={leave}>
                             {icon(Icon::Home)}
-                            <span>{"Voltar ao início"}<small>{"A partida atual se perde"}</small></span>
+                            <span>{t.go_home}<small>{t.go_home_hint}</small></span>
                         </button>
                     </div>
                 </Dialog>
             }
 
             if board_left {
-                {turn_change(&game, send(Action::RestartTurn))}
+                {turn_change(t, &game, send(Action::RestartTurn))}
             }
         </main>
     }
@@ -272,25 +282,20 @@ fn stat(image: Icon, label: &str, value: Html, class: &'static str) -> Html {
 }
 
 /// Time mode, between two players.
-fn turn_change(game: &GameContext, on_start: Callback<()>) -> Html {
-    let next = &game.players[game.turn];
-    let last = &game.players[(game.turn + game.players.len() - 1) % game.players.len()];
+fn turn_change(t: &Text, game: &GameContext, on_start: Callback<()>) -> Html {
+    let name = |i: usize| t.name_or_player(&game.players[i].name, i);
+    let last = (game.turn + game.players.len() - 1) % game.players.len();
+    let time = clock(game.players[last].time.unwrap_or(0));
+    let next = name(game.turn);
 
     html! {
-        <Dialog label="Troca de vez" on_close={on_start.clone()}>
+        <Dialog label={t.next_player} on_close={on_start.clone()}>
             <div class="stack turn-change">
-                {avatar(&next.name, game.turn)}
-                <h2 class="title">{format!("Agora é a vez de {}", next.name)}</h2>
-                <p>
-                    {format!(
-                        "{} terminou em {}. O relógio só começa quando {} virar a primeira carta.",
-                        last.name,
-                        clock(last.time.unwrap_or(0)),
-                        next.name,
-                    )}
-                </p>
+                {avatar(&next, game.turn)}
+                <h2 class="title">{(t.now_turn_of)(&next)}</h2>
+                <p>{(t.turn_change)(&name(last), &time, &next)}</p>
                 <button type="button" class="btn btn-main" onclick={on_start.reform(|_| ())}>
-                    {"Começar"}
+                    {t.start}
                 </button>
             </div>
         </Dialog>

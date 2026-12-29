@@ -8,10 +8,11 @@ use crate::{
     components::{
         online_room::{is_connected, theme_of},
         results::{theme_after, ResultsPage},
-        ui::{avatar, clock, icon, join_names, Icon},
+        ui::{avatar, clock, icon, Icon},
     },
     effects::{use_outcome, Outcome},
     online::{Info, Room},
+    text::{use_text, Text},
     theme::Theme,
 };
 
@@ -25,6 +26,7 @@ pub struct Props {
 
 #[function_component(OnlineResults)]
 pub fn online_results(props: &Props) -> Html {
+    let t = use_text();
     let room = &props.room;
     use_outcome(outcome(room));
 
@@ -39,7 +41,7 @@ pub fn online_results(props: &Props) -> Html {
 
     let name = |person: &PersonView| {
         if person.id == info.you {
-            "Você".to_string()
+            t.you.to_string()
         } else {
             person.name.clone()
         }
@@ -53,28 +55,28 @@ pub fn online_results(props: &Props) -> Html {
     let winners: Vec<_> = winners.into_iter().map(name).collect();
     let draw = winners.len() > 1;
     let heading = match winners.as_slice() {
-        [] => "Fim de jogo".to_string(),
-        [name] => format!("{name} venceu!"),
-        _ => "Empate!".to_string(),
+        [] => t.game_over.to_string(),
+        [name] => (t.won)(name),
+        _ => t.draw.to_string(),
     };
 
     let creator = view
         .people
         .iter()
         .find(|p| Some(&p.id) == info.creator.as_ref());
-    let creator = creator.map_or("quem criou", |person| person.name.as_str());
+    let creator = creator.map_or(t.the_host, |person| person.name.as_str());
     let here = view.people.iter().filter(|person| !person.away).count();
     let subtitle = if here < 2 {
-        "Não tem mais ninguém na sala.".to_string()
+        t.nobody_here.to_string()
     } else if race {
-        "A corrida acaba quando alguém acha todos os pares.".to_string()
+        t.race_ends.to_string()
     } else if draw {
         let winners: Vec<_> = winners.iter().map(String::as_str).collect();
-        format!("{} empataram. Que tal desempatar?", join_names(&winners))
+        (t.tied)(&t.names(&winners))
     } else if creates {
-        "Você começa a revanche quando quiser.".to_string()
+        t.you_start_rematch.to_string()
     } else {
-        format!("{creator} começa a revanche.")
+        (t.starts_rematch)(creator)
     };
 
     let ready = view.people.iter().any(|p| p.id == info.you && p.ready);
@@ -83,17 +85,17 @@ pub fn online_results(props: &Props) -> Html {
         if creates {
             html! {
                 <button type="button" class="btn btn-main" disabled={here < 2} onclick={move |_| room.start()}>
-                    {icon(Icon::Redo)}{"Revanche"}
+                    {icon(Icon::Redo)}{t.rematch}
                 </button>
             }
         } else if ready {
             html! {
-                <p class="info waiting-start" role="status">{format!("Esperando {creator} começar")}</p>
+                <p class="info waiting-start" role="status">{(t.waiting_start)(creator)}</p>
             }
         } else {
             html! {
                 <button type="button" class="btn btn-main" onclick={move |_| room.ready(true)}>
-                    {icon(Icon::Redo)}{"Topo a revanche"}
+                    {icon(Icon::Redo)}{t.accept_rematch}
                 </button>
             }
         }
@@ -103,7 +105,7 @@ pub fn online_results(props: &Props) -> Html {
     let chosen = theme_of(setup).unwrap_or(props.theme);
     let suggest = creates && chosen == props.theme;
     let next = if suggest {
-        theme_after(props.theme)
+        theme_after(props.theme, t.lang)
     } else {
         chosen
     };
@@ -119,20 +121,20 @@ pub fn online_results(props: &Props) -> Html {
             confetti={!draw}
             theme={chosen}
             {next}
-            next_label={if suggest { "Sugestão" } else { "Próximo tema da sala" }}
-            next_action={suggest.then(|| ("Trocar", format!("para {}", next.name)))}
+            next_label={if suggest { t.suggestion } else { t.next_theme }}
+            next_action={suggest.then(|| (t.change, (t.change_to)(next.name(t.lang))))}
             {on_theme}
         >
-            {ranking(room, info, view, race)}
+            {ranking(t, room, info, view, race)}
             <div class={classes!("choices", creates.then_some("choices-three"))}>
                 {main}
                 if creates {
                     <button type="button" class="btn" onclick={let room = room.clone(); move |_| room.again()}>
-                        {icon(Icon::Group)}{"Voltar à sala"}
+                        {icon(Icon::Group)}{t.back_to_room}
                     </button>
                 }
                 <button type="button" class="btn" onclick={props.on_leave.reform(|_| ())}>
-                    {icon(Icon::Home)}{"Início"}
+                    {icon(Icon::Home)}{t.home}
                 </button>
             </div>
         </ResultsPage>
@@ -152,7 +154,7 @@ fn outcome(room: &Room) -> Outcome {
     }
 }
 
-fn ranking(room: &Room, info: &Info, view: &View, race: bool) -> Html {
+fn ranking(t: &Text, room: &Room, info: &Info, view: &View, race: bool) -> Html {
     // Higher is better. Whoever finished the race is first.
     let rank = |person: &PersonView| {
         (
@@ -170,16 +172,15 @@ fn ranking(room: &Room, info: &Info, view: &View, race: bool) -> Html {
                 let place = 1 + people.iter().filter(|(_, other)| rank(other) > rank(person)).count();
                 let ready = room.is_ready(person);
                 let state = match (person.away, is_connected(info, person), ready) {
-                    (true, ..) => "Saiu da sala",
-                    (_, false, _) => "Voltando…",
-                    (.., true) => "Topou",
-                    (.., false) => "Decidindo…",
+                    (true, ..) => t.left_room,
+                    (_, false, _) => t.reconnecting,
+                    (.., true) => t.accepted,
+                    (.., false) => t.deciding,
                 };
                 let (value, unit) = match person.finished_ms.filter(|_| race) {
-                    Some(ms) => (clock(ms / 1000), "min"),
+                    Some(ms) => (clock(ms / 1000), t.minutes),
                     None if !person.playing => ("–".to_string(), ""),
-                    None if person.pairs_found == 1 => ("1".to_string(), "par"),
-                    None => (person.pairs_found.to_string(), "pares"),
+                    None => (person.pairs_found.to_string(), (t.pair_unit)(person.pairs_found)),
                 };
 
                 html! {
@@ -190,15 +191,15 @@ fn ranking(room: &Room, info: &Info, view: &View, race: bool) -> Html {
                     >
                         <span class="ranking-place">
                             if person.playing {
-                                {format!("{place}º")}
+                                {(t.place)(place)}
                             }
                         </span>
                         {avatar(&person.name, *i)}
                         <span class="player-name">
-                            {if person.id == info.you { "Você" } else { &person.name }}
+                            {if person.id == info.you { t.you } else { &person.name }}
                         </span>
                         <span class="player-state">
-                            if state == "Topou" {
+                            if state == t.accepted {
                                 {icon(Icon::Check)}
                             }
                             {state}

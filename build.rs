@@ -6,9 +6,17 @@ use std::{env, fs, path::Path};
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
-    name: String,
+    name: Names,
     #[serde(default = "enabled")]
     enabled: bool,
+}
+
+/// In each language of `src/text.rs`.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Names {
+    pt: String,
+    en: String,
 }
 
 fn enabled() -> bool {
@@ -20,22 +28,22 @@ fn main() {
     println!("cargo:rerun-if-changed=themes");
 
     // Disabled themes are still validated.
-    let mut themes: Vec<(String, String)> = fs::read_dir("themes")
+    let mut themes: Vec<_> = fs::read_dir("themes")
         .expect("themes/ folder")
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.is_dir())
         .filter_map(|dir| read_theme(&dir))
         .collect();
-    themes.sort();
+    themes.sort(); // by id: each language has its own order
     assert!(!themes.is_empty(), "themes/ has no enabled themes");
 
-    let body: String = themes.into_iter().map(|(_, code)| code).collect();
+    let body = themes.concat();
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("themes.rs");
     fs::write(out, format!("pub static THEMES: &[Theme] = &[\n{body}];\n")).unwrap();
 }
 
-/// Returns the theme's name and its Rust literal, or `None` when it's disabled.
-fn read_theme(dir: &Path) -> Option<(String, String)> {
+/// Returns the theme's Rust literal, or `None` when it's disabled.
+fn read_theme(dir: &Path) -> Option<String> {
     let at = dir.display();
     let id = dir.file_name().unwrap().to_str().unwrap();
     assert!(
@@ -48,6 +56,13 @@ fn read_theme(dir: &Path) -> Option<(String, String)> {
         .unwrap_or_else(|e| panic!("{at}/theme.json: {e}"));
     let Manifest { name, enabled } =
         serde_json::from_str(&json).unwrap_or_else(|e| panic!("{at}/theme.json: {e}"));
+    let Names { pt, en } = name;
+    for (lang, name) in [("pt", &pt), ("en", &en)] {
+        assert!(
+            !name.trim().is_empty(),
+            "{at}/theme.json: the {lang:?} name is empty"
+        );
+    }
 
     let file = ["jpg", "jpeg", "png", "webp"]
         .iter()
@@ -66,7 +81,7 @@ fn read_theme(dir: &Path) -> Option<(String, String)> {
     let pairs = size.width / size.height;
 
     let code = format!(
-        "    Theme {{ id: {id:?}, name: {name:?}, sprite: {sprite:?}, pairs: {pairs} }},\n"
+        "    Theme {{ id: {id:?}, pt: {pt:?}, en: {en:?}, sprite: {sprite:?}, pairs: {pairs} }},\n"
     );
-    enabled.then_some((name, code))
+    enabled.then_some(code)
 }

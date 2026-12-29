@@ -503,7 +503,7 @@ export function flip(position, second, mine) {
   move(cardAt(position), [{ scale: 1 }, { scale: 1.1, translate: "0 -7px", offset: 0.4 }, { scale: 0.97, offset: 0.75 }, { scale: 1 }], 260);
 }
 
-export function match(a, b, streak, left, mine) {
+export function match(a, b, streak, left, mine, word) {
   // Just after the second card shows its face.
   later(110, () => {
     play("match", streak, mine);
@@ -527,7 +527,7 @@ export function match(a, b, streak, left, mine) {
         });
       }
     });
-    if (streak > 1) shout(streak === 2 ? "Boa!" : `${streak} seguidas!`, streak);
+    if (streak > 1) shout(word, streak);
     if (streak > 2) shake(board(), 2 + big * 1.4);
   });
 

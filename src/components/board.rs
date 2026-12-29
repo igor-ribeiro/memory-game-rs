@@ -3,6 +3,7 @@ use yew::prelude::*;
 
 use crate::{
     components::ui::{initial, player_color},
+    text::use_text,
     theme::Theme,
 };
 
@@ -41,6 +42,7 @@ pub struct Props {
 
 #[function_component(Board)]
 pub fn board(props: &Props) -> Html {
+    let t = use_text();
     let theme = props.theme;
     let (cols, rows) = theme.board_grid();
     // Online, a card that turns back loses its value at once: it still shows while turning.
@@ -66,12 +68,14 @@ pub fn board(props: &Props) -> Html {
         let number = position + 1;
         let finder = props.finders.get(position).and_then(Option::as_ref);
         let label = if card.found {
-            let by = finder.map_or(String::new(), |finder| format!(" por {}", finder.name));
-            format!("Carta {number}, figura {}, par encontrado{by}", value + 1)
+            match finder {
+                Some(finder) => (t.card_found_by)(number, value + 1, &finder.name),
+                None => (t.card_found)(number, value + 1),
+            }
         } else if card.flipped {
-            format!("Carta {number}, figura {}", value + 1)
+            (t.card_up)(number, value + 1)
         } else {
-            format!("Carta {number}, virada para baixo")
+            (t.card_down)(number)
         };
         // As the finger lands: a click is lost if it slides, or if the next finger is already down.
         let onpointerdown = {

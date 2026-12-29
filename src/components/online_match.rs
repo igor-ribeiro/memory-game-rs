@@ -6,6 +6,7 @@ use crate::{
     components::{
         board::{Board, CardFace, Finder},
         game_screen::{Clock, BOARD_DONE_MS},
+        language_switch::LanguageSwitch,
         online_results::OnlineResults,
         online_room::is_connected,
         sound_button::SoundButton,
@@ -14,6 +15,7 @@ use crate::{
     effects::{use_countdown, use_effects, Snapshot},
     game::now,
     online::Room,
+    text::use_text,
     theme::Theme,
 };
 
@@ -28,6 +30,7 @@ pub struct Props {
 /// A match and its results.
 #[function_component(OnlineMatch)]
 pub fn online_match(props: &Props) -> Html {
+    let t = use_text();
     let view = props.room.view.as_ref();
     let over = view.is_some_and(|view| view.phase == Phase::Over);
     // Coming back after the match goes straight to its results.
@@ -85,24 +88,24 @@ pub fn online_match(props: &Props) -> Html {
     let title = match (starts_at, finished_ms) {
         (Some(_), Some(ms)) => html! { {clock(ms / 1000)} },
         (Some(started_at), None) => html! { <Clock {started_at} /> },
-        (None, _) if your_turn => html! { {"Sua vez"} },
+        (None, _) if your_turn => html! { {t.your_turn} },
         (None, _) => {
             let turn = view
                 .people
                 .iter()
                 .find(|p| Some(&p.id) == view.turn.as_ref());
-            html! { {turn.map_or("Fim".to_string(), |person| format!("Vez de {}", person.name))} }
+            html! { {turn.map_or(t.over.to_string(), |person| (t.turn_of)(&person.name))} }
         }
     };
     let subtitle = if watching {
-        html! { {"Você entra na próxima partida"} }
+        html! { {t.next_match} }
     } else if spying {
-        html! { {"Espiando as cartas"} }
+        html! { {t.spying} }
     } else if race {
         // One line on a phone too: another one would move the board when the bar changes.
-        html! { <>{"Todos "}<span class="only-wide">{"ao mesmo tempo"}</span><span class="only-compact">{"juntos"}</span></> }
+        html! { <><span class="only-wide">{t.race}</span><span class="only-compact">{t.race_short}</span></> }
     } else {
-        html! { {format!("{} de {} pares", found / 2, played.pairs)} }
+        html! { {(t.pairs_of)(found / 2, played.pairs)} }
     };
 
     let tiles = view
@@ -115,11 +118,11 @@ pub fn online_match(props: &Props) -> Html {
             let here = is_connected(info, person);
             let active = if race { you } else { view.turn.as_ref() == Some(&person.id) };
             let state = match (person.away, here) {
-                (true, _) => "Saiu".to_string(),
-                (_, false) => "Voltando…".to_string(),
-                _ if race => format!("{} de {}", person.pairs_found, played.pairs),
-                _ if active => "Jogando".to_string(),
-                _ => "Esperando".to_string(),
+                (true, _) => t.left.to_string(),
+                (_, false) => t.reconnecting.to_string(),
+                _ if race => (t.of)(person.pairs_found, played.pairs),
+                _ if active => t.playing.to_string(),
+                _ => t.waiting.to_string(),
             };
 
             html! {
@@ -130,7 +133,7 @@ pub fn online_match(props: &Props) -> Html {
                     data-here={here.to_string()}
                 >
                     {avatar(&person.name, i)}
-                    <span class="player-name">{if you { "Você" } else { &person.name }}</span>
+                    <span class="player-name">{if you { t.you } else { &person.name }}</span>
                     <span class="player-state">{state}</span>
                     <span class="player-value" data-score={active.then_some("")}>{person.pairs_found}</span>
                     if race {
@@ -200,30 +203,31 @@ pub fn online_match(props: &Props) -> Html {
             <ul class="game-tiles">{for tiles}</ul>
             if cards.is_empty() {
                 <div class="board">
-                    <p class="info watching">{"A corrida já começou. Você entra na próxima partida."}</p>
+                    <p class="info watching">{t.race_started}</p>
                 </div>
             } else {
                 <Board theme={props.theme} {cards} done={over} {finders} player={view.turn.as_ref().and_then(place)} {on_flip} />
             }
             <div class="game-actions">
                 if !watching {
-                    {spy_button("Espiar as cartas", "only-wide")}
+                    {spy_button(t.spy_cards, "only-wide")}
                 }
                 <button
                     type="button"
                     class={classes!("btn", view.can_spy.then_some("only-wide"))}
                     onclick={props.on_leave.reform(|_| ())}
                 >
-                    {icon(Icon::Back)}{"Sair"}
+                    {icon(Icon::Back)}{t.leave}
                 </button>
                 <SoundButton class="only-wide" />
+                <LanguageSwitch class="only-wide" />
                 // Three do not fit beside the clock.
                 if view.can_spy {
-                    {spy_button("Espiar", "only-compact")}
+                    {spy_button(t.spy, "only-compact")}
                     <button
                         type="button"
                         class="btn btn-icon only-compact"
-                        aria-label="Sair"
+                        aria-label={t.leave}
                         onclick={props.on_leave.reform(|_| ())}
                     >
                         {icon(Icon::Back)}
@@ -247,6 +251,7 @@ struct CountdownProps {
 /// Covers the board until the race begins.
 #[function_component(Countdown)]
 fn countdown(props: &CountdownProps) -> Html {
+    let t = use_text();
     let tick = use_force_update();
     let left = props.starts_at - now();
     let waiting = left > 0;
@@ -265,9 +270,9 @@ fn countdown(props: &CountdownProps) -> Html {
     }
     html! {
         <div class="countdown" role="status">
-            <span class="sr-only">{"A corrida começa em "}</span>
+            <span class="sr-only">{t.race_starts_in}</span>
             <span class="countdown-number">{(left + 999) / 1000}</span>
-            <span class="tag">{"As cartas são iguais para todos"}</span>
+            <span class="tag">{t.same_cards}</span>
         </div>
     }
 }

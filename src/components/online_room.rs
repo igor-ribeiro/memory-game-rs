@@ -7,13 +7,15 @@ use yew::prelude::*;
 
 use crate::{
     components::{
+        language_switch::LanguageSwitch,
         online_enter::code_boxes,
         online_match::OnlineMatch,
         theme_picker::ThemePicker,
-        ui::{avatar, count, faces, icon, join_names, Dialog, Icon},
+        ui::{avatar, faces, icon, Dialog, Icon},
     },
     link,
     online::{use_room, Info, Link, Problem, Room},
+    text::{use_text, Text},
     theme::{Theme, THEMES},
 };
 
@@ -43,6 +45,7 @@ pub struct Props {
 /// In the room for as long as it is rendered.
 #[function_component(OnlineRoom)]
 pub fn online_room(props: &Props) -> Html {
+    let t = use_text();
     let room = use_room(props.code.clone().into(), props.name.clone().into());
 
     use_effect_with_deps(
@@ -98,7 +101,7 @@ pub fn online_room(props: &Props) -> Html {
         (Some(_), Some(view)) => {
             let played = view.played.as_ref().map(theme_of);
             match (view.phase, played) {
-                (_, Some(None)) => waiting("Recarregue a página", "Este tema é novo.", &on_leave),
+                (_, Some(None)) => waiting(t, t.reload, t.reload_hint, &on_leave),
                 (Phase::Lobby, _) | (_, None) => html! {
                     <RoomLobby room={room.clone()} code={props.code.clone()} on_leave={on_leave.clone()} />
                 },
@@ -107,7 +110,7 @@ pub fn online_room(props: &Props) -> Html {
                 },
             }
         }
-        _ => waiting("Entrando na sala…", &props.code, &on_leave),
+        _ => waiting(t, t.entering, &props.code, &on_leave),
     };
 
     let lost = room.info.is_some() && matches!(room.link, Link::Lost | Link::Connecting);
@@ -117,20 +120,20 @@ pub fn online_room(props: &Props) -> Html {
         <>
             {screen}
             if lost || elsewhere {
-                <Dialog label="Conexão perdida" on_close={Callback::noop()}>
+                <Dialog label={t.lost} on_close={Callback::noop()}>
                     <div class="stack lost">
                         <span class="lost-icon">{icon(Icon::Off)}</span>
                         if lost {
-                            <h2 class="title">{"Sua conexão caiu"}</h2>
-                            <p>{"Tentando voltar. Seu lugar e seus pares ficam guardados."}</p>
-                            <button type="button" class="btn btn-main" onclick={retry}>{"Tentar agora"}</button>
+                            <h2 class="title">{t.lost_title}</h2>
+                            <p>{t.lost_hint}</p>
+                            <button type="button" class="btn btn-main" onclick={retry}>{t.try_now}</button>
                         } else {
-                            <h2 class="title">{"Aberta em outra aba"}</h2>
-                            <p>{"Você está jogando nesta sala em outra aba."}</p>
-                            <button type="button" class="btn btn-main" onclick={retry}>{"Jogar aqui"}</button>
+                            <h2 class="title">{t.elsewhere}</h2>
+                            <p>{t.elsewhere_hint}</p>
+                            <button type="button" class="btn btn-main" onclick={retry}>{t.play_here}</button>
                         }
                         <button type="button" class="btn" onclick={on_leave.reform(|_| ())}>
-                            {"Sair da sala"}
+                            {t.leave_room}
                         </button>
                     </div>
                 </Dialog>
@@ -139,14 +142,14 @@ pub fn online_room(props: &Props) -> Html {
     }
 }
 
-fn waiting(title: &str, detail: &str, on_leave: &Callback<()>) -> Html {
+fn waiting(t: &Text, title: &str, detail: &str, on_leave: &Callback<()>) -> Html {
     html! {
         <main class="online">
             <section class="panel online-wait" role="status">
                 <h1 class="title">{title}</h1>
                 <p>{detail}</p>
                 <button type="button" class="btn" onclick={on_leave.reform(|_| ())}>
-                    {icon(Icon::Back)}{"Sair"}
+                    {icon(Icon::Back)}{t.leave}
                 </button>
             </section>
         </main>
@@ -163,9 +166,11 @@ struct LobbyProps {
 /// Before the first match.
 #[function_component(RoomLobby)]
 fn room_lobby(props: &LobbyProps) -> Html {
+    let t = use_text();
     let room = &props.room;
     let picking = use_state(|| false);
-    let invite = use_state(|| "");
+    // If the link was copied, once asked.
+    let invite = use_state(|| None);
 
     let (Some(info), Some(view)) = (&room.info, &room.view) else {
         return html! {};
@@ -175,7 +180,7 @@ fn room_lobby(props: &LobbyProps) -> Html {
         .people
         .iter()
         .find(|p| Some(&p.id) == info.creator.as_ref());
-    let creator = creator.map_or("quem criou", |person| person.name.as_str());
+    let creator = creator.map_or(t.the_host, |person| person.name.as_str());
 
     let is_here = |person: &PersonView| room.is_ready(person) && is_connected(info, person);
     // Whoever left during the last match holds nobody up. The server frees the place soon.
@@ -190,10 +195,13 @@ fn room_lobby(props: &LobbyProps) -> Html {
     let people = view.people.iter().enumerate().map(|(i, person)| {
         let you = person.id == info.you;
         let state = match (is_connected(info, person), room.is_ready(person)) {
-            _ if person.away => "Saiu",
-            (false, _) => "Voltando…",
-            (true, true) => "Pronto",
-            (true, false) => "Não pronto",
+            _ if person.away => t.left,
+            (false, _) if you => t.you_reconnecting,
+            (false, _) => t.reconnecting,
+            (true, true) if you => t.you_ready,
+            (true, true) => t.ready,
+            (true, false) if you => t.you_not_ready,
+            (true, false) => t.not_ready,
         };
         let remove = {
             let (room, id) = (room.clone(), person.id.clone());
@@ -208,13 +216,13 @@ fn room_lobby(props: &LobbyProps) -> Html {
                     if is_here(person) {
                         {icon(Icon::Check)}
                     }
-                    {if you { format!("Você, {}", state.to_lowercase()) } else { state.to_string() }}
+                    {state}
                 </span>
                 if creates && !you {
                     <button
                         type="button"
                         class="btn btn-icon"
-                        aria-label={format!("Tirar {} da sala", person.name)}
+                        aria-label={(t.remove_from_room)(&person.name)}
                         onclick={remove}
                     >
                         {icon(Icon::Close)}
@@ -224,7 +232,7 @@ fn room_lobby(props: &LobbyProps) -> Html {
         }
     });
     let free = (view.people.len()..MAX_PLAYERS).map(|_| {
-        html! { <li class="info seat" data-here="false"><span>{"Lugar livre"}</span></li> }
+        html! { <li class="info seat" data-here="false"><span>{t.free_place}</span></li> }
     });
 
     let copy = {
@@ -233,11 +241,7 @@ fn room_lobby(props: &LobbyProps) -> Html {
             let (invite, code) = (invite.clone(), code.clone());
             spawn_local(async move {
                 let copied = link::copy(&link::room_link(&code)).await;
-                invite.set(if copied {
-                    "Link copiado."
-                } else {
-                    "Não deu para copiar. Passe o código."
-                });
+                invite.set(Some(copied));
             });
         }
     };
@@ -245,7 +249,7 @@ fn room_lobby(props: &LobbyProps) -> Html {
         let code = props.code.clone();
         move |_| {
             let link = link::room_link(&code);
-            spawn_local(async move { link::share(&link).await });
+            spawn_local(async move { link::share(&link, t.title).await });
         }
     };
     let shares = link::can_share();
@@ -254,10 +258,10 @@ fn room_lobby(props: &LobbyProps) -> Html {
         let room = room.clone();
         if creates {
             let label = match (staying.len(), missing.is_empty()) {
-                (0 | 1, _) => "Esperando alguém entrar".to_string(),
-                (_, false) if missing.len() > 2 => format!("Esperando {} pessoas", missing.len()),
-                (_, false) => format!("Esperando {}", join_names(&missing)),
-                (_, true) => "Começar".to_string(),
+                (0 | 1, _) => t.waiting_anyone.to_string(),
+                (_, false) if missing.len() > 2 => (t.waiting_people)(missing.len()),
+                (_, false) => (t.waiting_for)(&t.names(&missing)),
+                (_, true) => t.start.to_string(),
             };
             let disabled = staying.len() < 2 || !missing.is_empty() || view.setup.is_none();
             html! {
@@ -273,10 +277,10 @@ fn room_lobby(props: &LobbyProps) -> Html {
                         class={classes!("btn", (!you_ready).then_some("btn-main"))}
                         onclick={move |_| room.ready(!you_ready)}
                     >
-                        {if you_ready { "Não estou pronto" } else { "Estou pronto" }}
+                        {if you_ready { t.i_am_not_ready } else { t.i_am_ready }}
                     </button>
                     if you_ready {
-                        <p role="status">{format!("Esperando {creator} começar")}</p>
+                        <p role="status">{(t.waiting_start)(creator)}</p>
                     }
                 </div>
             }
@@ -298,8 +302,8 @@ fn room_lobby(props: &LobbyProps) -> Html {
             }
         };
         let mode = match setup.mode {
-            Mode::Points => "por pontos",
-            Mode::Time => "por tempo",
+            Mode::Points => t.points_mode,
+            Mode::Time => t.time_mode,
         };
         let open = {
             let picking = picking.clone();
@@ -311,19 +315,19 @@ fn room_lobby(props: &LobbyProps) -> Html {
                 <div class="room-theme">
                     <span class="hand" aria-hidden="true">{faces(theme, 3)}</span>
                     <div role="status">
-                        <h2>{theme.name}</h2>
-                        <p>{format!("{}, {mode}", count(theme.pairs as i64, "par", "pares"))}</p>
+                        <h2>{theme.name(t.lang)}</h2>
+                        <p>{format!("{}, {mode}", (t.pairs)(theme.pairs as i64))}</p>
                     </div>
                     if creates {
-                        <button type="button" class="btn" aria-label="Trocar tema" onclick={open}>
-                            {"Trocar"}
+                        <button type="button" class="btn" aria-label={t.change_theme} onclick={open}>
+                            {t.change}
                         </button>
                     }
                 </div>
                 if creates {
-                    <div class="segments" role="group" aria-label="Pontuação">
-                        {option("Pontos", Icon::Star, Mode::Points)}
-                        {option("Tempo", Icon::Clock, Mode::Time)}
+                    <div class="segments" role="group" aria-label={t.scoring}>
+                        {option(t.points, Icon::Star, Mode::Points)}
+                        {option(t.time, Icon::Clock, Mode::Time)}
                     </div>
                 }
             </>
@@ -338,38 +342,43 @@ fn room_lobby(props: &LobbyProps) -> Html {
     html! {
         <main class="online room">
             <header class="online-header">
-                <button type="button" class="btn" aria-label="Sair da sala" onclick={props.on_leave.reform(|_| ())}>
-                    {icon(Icon::Back)}<span class="only-wide">{"Sair"}</span>
+                <button type="button" class="btn" aria-label={t.leave_room} onclick={props.on_leave.reform(|_| ())}>
+                    {icon(Icon::Back)}<span class="only-wide">{t.leave}</span>
                 </button>
-                <h1>{if creates { "Sua sala".to_string() } else { format!("Sala de {creator}") }}</h1>
+                <h1>{if creates { t.your_room.to_string() } else { (t.room_of)(creator) }}</h1>
+                <LanguageSwitch />
             </header>
 
             <div class="panel room-panel">
                 <section class="room-code">
-                    <h2>{"Código da sala"}</h2>
+                    <h2>{t.room_code}</h2>
                     <span class="sr-only">
                         {props.code.chars().map(String::from).collect::<Vec<_>>().join(" ")}
                     </span>
                     {code_boxes(&props.code)}
-                    <p>{"Quem abrir o link entra direto na sala."}</p>
+                    <p>{t.link_hint}</p>
                     <div class="room-invite">
                         if shares {
                             <button type="button" class="btn btn-yellow" onclick={share}>
-                                {icon(Icon::Share)}{"Enviar"}<span class="only-wide">{"convite"}</span>
+                                {icon(Icon::Share)}{t.send}<span class="only-wide">{t.send_invite}</span>
                             </button>
                         }
                         <button type="button" class={classes!("btn", (!shares).then_some("btn-yellow"))} onclick={copy}>
-                            {icon(Icon::Copy)}{"Copiar link"}
+                            {icon(Icon::Copy)}{t.copy_link}
                         </button>
                     </div>
-                    <p class="room-copied" role="status">{*invite}</p>
+                    <p class="room-copied" role="status">{match *invite {
+                        None => "",
+                        Some(true) => t.copied,
+                        Some(false) => t.not_copied,
+                    }}</p>
                 </section>
                 <section class="room-people">
                     <div class="room-people-title">
-                        <h2>{"Na sala"}</h2>
+                        <h2>{t.in_the_room}</h2>
                         <span role="status">
                             if staying.len() > 1 {
-                                {format!("{} de {} prontos", staying.len() - missing.len(), staying.len())}
+                                {(t.ready_of)(staying.len() - missing.len(), staying.len())}
                             }
                         </span>
                     </div>

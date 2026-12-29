@@ -1,10 +1,10 @@
-use js_sys::JsString;
 use web_sys::HtmlInputElement;
 use yew::prelude::*;
 
 use crate::{
     components::ui::{icon, Dialog, Icon, ThemeButton},
-    theme::{Theme, THEMES},
+    text::use_text,
+    theme::{plain, themes, Theme, THEMES},
 };
 
 #[derive(Properties, PartialEq)]
@@ -14,22 +14,14 @@ pub struct Props {
     pub on_close: Callback<()>,
 }
 
-/// Lowercase, without accents: "numeros" finds "Números".
-fn plain(text: &str) -> String {
-    String::from(JsString::from(text).normalize("NFD"))
-        .chars()
-        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
 #[function_component(ThemePicker)]
 pub fn theme_picker(props: &Props) -> Html {
+    let t = use_text();
     let search = use_state(String::new);
     let wanted = plain(search.trim());
-    let found: Vec<_> = THEMES
-        .iter()
-        .filter(|theme| plain(theme.name).contains(&wanted))
+    let found: Vec<_> = themes(t.lang)
+        .into_iter()
+        .filter(|theme| plain(theme.name(t.lang)).contains(&wanted))
         .collect();
 
     let oninput = {
@@ -38,34 +30,30 @@ pub fn theme_picker(props: &Props) -> Html {
     };
 
     html! {
-        <Dialog label="Todos os temas" class="page" on_close={props.on_close.clone()}>
+        <Dialog label={t.all_themes} class="page" on_close={props.on_close.clone()}>
             <header class="picker-header">
                 // Focus starts here: on a phone, the search would open the keyboard.
-                <h2 class="title" tabindex="-1" autofocus=true>{"Todos os temas"}</h2>
+                <h2 class="title" tabindex="-1" autofocus=true>{t.all_themes}</h2>
                 <label class="field picker-search">
                     {icon(Icon::Search)}
                     <input
                         type="search"
-                        aria-label="Buscar temas"
-                        placeholder={format!("Buscar entre {} temas", THEMES.len())}
+                        aria-label={t.search_themes}
+                        placeholder={(t.search_n_themes)(THEMES.len())}
                         {oninput}
                     />
                 </label>
                 <button
                     type="button"
                     class="btn btn-icon"
-                    aria-label="Fechar"
+                    aria-label={t.close}
                     onclick={props.on_close.reform(|_| ())}
                 >
                     {icon(Icon::Close)}
                 </button>
             </header>
             <p class={if found.is_empty() { "picker-empty" } else { "sr-only" }} role="status">
-                {match found.len() {
-                    0 => "Nenhum tema com esse nome.".to_string(),
-                    1 => "1 tema".to_string(),
-                    n => format!("{n} temas"),
-                }}
+                {(t.themes_found)(found.len())}
             </p>
             <div class="picker-themes">
                 {for found.into_iter().map(|theme| html! {

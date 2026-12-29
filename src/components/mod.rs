@@ -1,6 +1,7 @@
 pub mod board;
 pub mod game_provider;
 pub mod game_screen;
+pub mod language_switch;
 pub mod lobby;
 pub mod names_dialog;
 pub mod online_enter;

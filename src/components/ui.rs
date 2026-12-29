@@ -1,7 +1,7 @@
 use web_sys::HtmlDialogElement;
 use yew::prelude::*;
 
-use crate::theme::Theme;
+use crate::{text::use_text, theme::Theme};
 
 const PLAYER_COLORS: [&str; 4] = ["#ffd60a", "#ff8fab", "#7cc6ff", "#ffa552"];
 
@@ -98,19 +98,6 @@ pub fn faces(theme: &Theme, count: i32) -> Html {
         .collect()
 }
 
-pub fn count(n: i64, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
-/// "Ana, Bia e Léo".
-pub fn join_names(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [name] => name.to_string(),
-        [others @ .., last] => format!("{} e {last}", others.join(", ")),
-    }
-}
-
 /// `75` is "1:15".
 pub fn clock(seconds: i64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
@@ -128,6 +115,7 @@ pub struct ThemeButtonProps {
 
 #[function_component(ThemeButton)]
 pub fn theme_button(props: &ThemeButtonProps) -> Html {
+    let t = use_text();
     let theme = props.theme;
 
     html! {
@@ -138,8 +126,8 @@ pub fn theme_button(props: &ThemeButtonProps) -> Html {
             onclick={props.on_pick.reform(move |_| theme)}
         >
             <span class="theme-button-faces" aria-hidden="true">{faces(theme, props.faces)}</span>
-            <span class="theme-button-name">{theme.name}</span>
-            <span class="theme-button-pairs">{count(theme.pairs as i64, "par", "pares")}</span>
+            <span class="theme-button-name">{theme.name(t.lang)}</span>
+            <span class="theme-button-pairs">{(t.pairs)(theme.pairs as i64)}</span>
         </button>
     }
 }

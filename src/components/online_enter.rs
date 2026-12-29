@@ -3,25 +3,21 @@ use web_sys::{HtmlElement, HtmlInputElement};
 use yew::prelude::*;
 
 use crate::{
-    components::ui::{avatar, icon, Icon},
+    components::{
+        language_switch::LanguageSwitch,
+        ui::{avatar, icon, Icon},
+    },
     link::{read_code, CODE_LENGTH},
     online::{self, Problem},
     storage::{load_online_name, save_online_name},
+    text::use_text,
 };
 
-fn explain(problem: Problem) -> &'static str {
-    match problem {
-        Problem::NoRoom => "Não achamos essa sala. Confira o código.",
-        Problem::Full => "Essa sala já está cheia.",
-        Problem::Removed => "O dono da sala tirou você.",
-        Problem::Elsewhere => "Essa sala está aberta em outra aba.",
-        Problem::OldVersion => "O jogo foi atualizado. Recarregue a página para entrar.",
-        Problem::TooManyTries => "Muitas tentativas. Espere um minuto e tente de novo.",
-        Problem::NoSignal => "Sem conexão. Confira a internet e tente de novo.",
-        Problem::NameTaken => "Já tem alguém com esse nome na sala. Use outro.",
-        Problem::TooFewPlayers => "Falta gente para começar.",
-        Problem::Other => "Algo deu errado. Tente de novo.",
-    }
+#[derive(Clone, Copy, PartialEq)]
+enum Message {
+    NoName,
+    ShortCode,
+    Problem(Problem),
 }
 
 #[derive(Properties, PartialEq)]
@@ -35,9 +31,10 @@ pub struct Props {
 
 #[function_component(OnlineEnter)]
 pub fn online_enter(props: &Props) -> Html {
+    let t = use_text();
     let code = use_state(|| props.code.clone());
     let name = use_state(load_online_name);
-    let message = use_state(|| props.problem.map(explain));
+    let message = use_state(|| props.problem.map(Message::Problem));
     let creating = use_state(|| false);
     let name_field = use_node_ref();
     let code_field = use_node_ref();
@@ -53,7 +50,7 @@ pub fn online_enter(props: &Props) -> Html {
         move || {
             let name = name.trim().to_string();
             if name.is_empty() {
-                message.set(Some("Escreva seu nome primeiro."));
+                message.set(Some(Message::NoName));
                 focus(&name_field);
                 return None;
             }
@@ -69,7 +66,7 @@ pub fn online_enter(props: &Props) -> Html {
             e.prevent_default();
             let Some(name) = named() else { return };
             if code.len() < CODE_LENGTH {
-                message.set(Some("O código tem 4 letras ou números."));
+                message.set(Some(Message::ShortCode));
                 focus(&code_field);
                 return;
             }
@@ -89,7 +86,7 @@ pub fn online_enter(props: &Props) -> Html {
                 match online::new_room().await {
                     Ok(code) => on_enter.emit((code, name)),
                     Err(problem) => {
-                        message.set(Some(explain(problem)));
+                        message.set(Some(Message::Problem(problem)));
                         creating.set(false);
                     }
                 }
@@ -113,19 +110,20 @@ pub fn online_enter(props: &Props) -> Html {
                 <button
                     type="button"
                     class="btn"
-                    aria-label="Voltar"
+                    aria-label={t.back}
                     onclick={props.on_leave.reform(|_| ())}
                 >
-                    {icon(Icon::Back)}<span class="only-wide">{"Voltar"}</span>
+                    {icon(Icon::Back)}<span class="only-wide">{t.back}</span>
                 </button>
-                <h1>{"Jogar online"}</h1>
+                <h1>{t.play_online}</h1>
+                <LanguageSwitch />
             </header>
 
             <form class="panel enter" onsubmit={on_join}>
                 <div class="enter-name">
                     {avatar(name.trim(), 0)}
                     <label>
-                        {"Seu nome"}
+                        {t.your_name}
                         <input
                             ref={name_field}
                             class="field"
@@ -138,12 +136,18 @@ pub fn online_enter(props: &Props) -> Html {
                     </label>
                 </div>
                 if let Some(message) = *message {
-                    <p class="enter-message" role="alert">{message}</p>
+                    <p class="enter-message" role="alert">
+                        {match message {
+                            Message::NoName => t.no_name,
+                            Message::ShortCode => t.short_code,
+                            Message::Problem(problem) => (t.problem)(problem),
+                        }}
+                    </p>
                 }
                 <section class="enter-join">
-                    <h2>{"Entrar numa sala"}</h2>
+                    <h2>{t.join_room}</h2>
                     <label class="code">
-                        {"Código da sala"}
+                        {t.room_code}
                         // One field, drawn as four boxes.
                         <span class="code-field">
                             <input
@@ -158,13 +162,13 @@ pub fn online_enter(props: &Props) -> Html {
                             {code_boxes(&code)}
                         </span>
                     </label>
-                    <button type="submit" class="btn btn-main">{"Entrar"}</button>
+                    <button type="submit" class="btn btn-main">{t.join}</button>
                 </section>
                 <section>
-                    <h2>{"Criar uma sala"}</h2>
-                    <p>{"Você escolhe o tema e a pontuação, e chama até 3 amigos por link ou código."}</p>
+                    <h2>{t.new_room}</h2>
+                    <p>{t.new_room_hint}</p>
                     <button type="button" class="btn" disabled={*creating} onclick={on_create}>
-                        {icon(Icon::Plus)}{if *creating { "Criando…" } else { "Criar sala" }}
+                        {icon(Icon::Plus)}{if *creating { t.creating } else { t.create_room }}
                     </button>
                 </section>
             </form>

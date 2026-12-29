@@ -32,7 +32,9 @@ web-sys = { version = "0.3.61", features = [
   "HtmlImageElement",
   "HtmlElement",
   "HtmlDialogElement",
+  "Document",
   "Element",
+  "Navigator",
   "Storage",
   "Window",
 ] }
