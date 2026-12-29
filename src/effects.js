@@ -491,6 +491,7 @@ export function forget() {
 
 export function deal(cards) {
   forget();
+  bits = []; // confetti still falling from the last game
   play("deal", cards);
 }
 
