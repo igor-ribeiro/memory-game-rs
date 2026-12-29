@@ -994,7 +994,7 @@ dialog {
 
 .ranking-row {
   display: grid;
-  grid-template: "place avatar name value unit" auto "place avatar state value unit" auto / 28px auto minmax(0, 1fr) auto 44px;
+  grid-template: "place avatar name value unit" auto "place avatar state value unit" auto / minmax(28px, auto) auto minmax(0, 1fr) auto 44px;
   align-items: center;
   column-gap: 10px;
   padding: 6px 14px;
@@ -1009,6 +1009,12 @@ dialog {
   grid-area: place;
   font-weight: 900;
   font-size: 19px;
+
+  /* "2nd" is wider than "2º". The same width in every row keeps the names in line. */
+  &:lang(en) {
+    min-width: 2.2em;
+    font-size: 16px;
+  }
 }
 
 .ranking-unit {
@@ -2111,7 +2117,7 @@ dialog {
   }
 
   .ranking-row {
-    grid-template-columns: 24px auto minmax(0, 1fr) auto 38px;
+    grid-template-columns: minmax(24px, auto) auto minmax(0, 1fr) auto 38px;
     padding: 7px 10px;
 
     .player-state {
@@ -2229,7 +2235,7 @@ dialog {
   }
 
   .ranking-row {
-    grid-template-columns: 20px auto minmax(0, 1fr) auto 32px;
+    grid-template-columns: minmax(22px, auto) auto minmax(0, 1fr) auto 32px;
     padding-inline: 8px;
   }
 

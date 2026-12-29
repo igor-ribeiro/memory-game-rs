@@ -71,9 +71,9 @@ function saved({ names, theme = 'animals', pairs = 20, found, up = {}, turn = 0 
 }
 
 /** A screenshot of the game. Only the themes with our own drawings are shown. */
-async function shoot({ width, height, scale = 2, game, wait, lobby }) {
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, locale: 'pt-BR', reducedMotion: 'reduce' });
-  await context.addInitScript(() => localStorage.setItem('memory-game:language', 'pt'));
+async function shoot({ lang, width, height, scale = 2, game, wait, lobby }) {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, locale: lang, reducedMotion: 'reduce' });
+  await context.addInitScript((lang) => localStorage.setItem('memory-game:language', lang), lang);
   if (game) await context.addInitScript((game) => localStorage.setItem('memory-game:game', game), game);
   const page = await context.newPage();
   page.on('pageerror', (error) => console.error(error.message));
@@ -95,12 +95,16 @@ const found = {
 };
 const playing = saved({ names, found, up: { 12: FOX }, turn: 0 });
 
-const board = await shoot({ width: 1280, height: 800, game: playing, wait: '.board' });
 const phone = { width: 390, height: 844 };
-const phonePlaying = await shoot({ ...phone, game: playing, wait: '.board' });
-const phoneLobby = await shoot({ ...phone, wait: '.lobby', lobby: (page) => page.locator('.lobby-setup .segments button').nth(1).click() });
 const everyCard = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i, [i % 20, [0, 1, 0, 2, 0][i % 5]]]));
-const phoneResult = await shoot({ ...phone, game: saved({ names, found: everyCard }), wait: '.results-panel' });
+const screens = async (lang) => ({
+  board: await shoot({ lang, width: 1280, height: 800, game: playing, wait: '.board' }),
+  phonePlaying: await shoot({ lang, ...phone, game: playing, wait: '.board' }),
+  phoneLobby: await shoot({ lang, ...phone, wait: '.lobby', lobby: (page) => page.locator('.lobby-setup .segments button').nth(1).click() }),
+  phoneResult: await shoot({ lang, ...phone, game: saved({ names, found: everyCard }), wait: '.results-panel' }),
+});
+const pt = await screens('pt');
+const en = await screens('en');
 
 /* ---------- Pictures made of them ---------- */
 
@@ -137,7 +141,7 @@ async function draw(body, { width, height, scale = 1, style = 'class="green"', c
 
 const preview = await draw(
   `<div class="band" style="top:140px;height:350px"></div>
-   <img class="screen" style="width:860px;left:570px;top:62px;transform:perspective(1500px) rotateY(-16deg) rotateX(5deg) rotate(3deg)" src="${board}">
+   <img class="screen" style="width:860px;left:570px;top:62px;transform:perspective(1500px) rotateY(-16deg) rotateX(5deg) rotate(3deg)" src="${pt.board}">
    <h1 style="position:absolute;left:56px;top:222px;font-size:122px">Jogo da<br>Memória</h1>
    ${card(FOX, 60, 68, -8, 128)}${card(FOX, 172, 60, 7, 128)}${card(LION, 1010, 440, 9, 165)}`,
   { width: 1200, height: 630 },
@@ -147,27 +151,28 @@ write('public/link-preview.png', await preview.png({ palette: true, quality: 90 
 const site = async (name, image) => write(`design/site/${name}.webp`, await image.webp({ quality: 88, alphaQuality: 95 }).toBuffer());
 const big = { width: 1200, height: 750, scale: 1280 / 1200 };
 
-await site('1', await draw(
-  `<h1 style="position:absolute;inset:252px 0 auto;font-size:152px;text-align:center">Jogo da<br>Memória</h1>
-   ${card(FOX, 70, 70, -12, 190)}${card(LION, 330, 36, 7)}${back(7, 640, 30, -6)}${card(COW, 905, 62, 12, 195)}
-   ${card(FROG, 40, 330, 9, 160)}${card(ELEPHANT, 1010, 318, -8, 165)}
-   ${back(12, 95, 545, -8, 165)}${card(MONKEY, 370, 570, 6, 158)}${card(OWL, 655, 575, -7, 158)}${card(FOX, 920, 520, 10, 190)}`,
-  big,
-));
-await site('2', sharp(Buffer.from(board.split(',')[1], 'base64')).resize(1280, 800));
-await site('3', await draw(
-  `<img class="phone" style="left:95px;top:86px;rotate:-6deg" src="${phoneLobby}">
-   <img class="phone" style="left:805px;top:86px;rotate:6deg" src="${phoneResult}">
-   <img class="phone" style="left:450px;top:42px" src="${phonePlaying}">`,
-  big,
-));
-
-/* The layers of the home page cover, flat and with their shadows, like art/capas.mjs in the site. */
 const layer = { style: '', clear: true };
-await site('tela', await draw(
-  `<div style="padding:120px;filter:drop-shadow(0 44px 36px #0008)"><img style="display:block;width:1320px;height:830px;padding:9px;border:6px solid #111;border-radius:44px;background:#facc15;object-fit:cover" src="${board}"></div>`,
-  { width: 1560, height: 1070, ...layer },
-));
+for (const [end, title, { board, phonePlaying, phoneLobby, phoneResult }] of [['', 'Jogo da<br>Memória', pt], ['-en', 'Memory<br>Game', en]]) {
+  await site(`1${end}`, await draw(
+    `<h1 style="position:absolute;inset:252px 0 auto;font-size:152px;text-align:center">${title}</h1>
+     ${card(FOX, 70, 70, -12, 190)}${card(LION, 330, 36, 7)}${back(7, 640, 30, -6)}${card(COW, 905, 62, 12, 195)}
+     ${card(FROG, 40, 330, 9, 160)}${card(ELEPHANT, 1010, 318, -8, 165)}
+     ${back(12, 95, 545, -8, 165)}${card(MONKEY, 370, 570, 6, 158)}${card(OWL, 655, 575, -7, 158)}${card(FOX, 920, 520, 10, 190)}`,
+    big,
+  ));
+  await site(`2${end}`, sharp(Buffer.from(board.split(',')[1], 'base64')).resize(1280, 800));
+  await site(`3${end}`, await draw(
+    `<img class="phone" style="left:95px;top:86px;rotate:-6deg" src="${phoneLobby}">
+     <img class="phone" style="left:805px;top:86px;rotate:6deg" src="${phoneResult}">
+     <img class="phone" style="left:450px;top:42px" src="${phonePlaying}">`,
+    big,
+  ));
+  /* The home page cover: this and the loose cards below, flat and with their shadows, like art/capas.mjs in the site. */
+  await site(`tela${end}`, await draw(
+    `<div style="padding:120px;filter:drop-shadow(0 44px 36px #0008)"><img style="display:block;width:1320px;height:830px;padding:9px;border:6px solid #111;border-radius:44px;background:#facc15;object-fit:cover" src="${board}"></div>`,
+    { width: 1560, height: 1070, ...layer },
+  ));
+}
 for (const [name, value] of [['raposa', FOX], ['leao', LION]]) {
   await site(`peca-${name}`, await draw(`<div style="filter:drop-shadow(0 26px 20px #0008)">${card(value, 80, 80, 0, 215)}</div>`, { width: 383, height: 385, ...layer }));
 }
