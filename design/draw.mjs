@@ -119,7 +119,7 @@ const css = `
   .card { position: absolute; display: grid; place-items: center; width: var(--w); height: var(--w); border: calc(var(--w) * .03) solid #111; border-radius: calc(var(--w) * .13);
     background: #fff url("${animals}") 0 0 / 2000% 100%; box-shadow: calc(var(--w) * .035) calc(var(--w) * .045) 0 #111; font: 900 calc(var(--w) * .4) Inter; }
   .back { background: #bbf7d0; color: #2f6b48; }
-  .tag { display: inline-block; padding: 10px 22px; border: 4px solid #111; border-radius: 99px; background: #facc15; font-weight: 900; }
+  .band { position: absolute; left: 0; width: 100%; border: solid #111; border-width: 5px 0; background: #facc15; box-shadow: inset 0 12px 0 #fde68a, inset 0 -12px 0 #eab308; }
   .screen { position: absolute; border: 5px solid #111; border-radius: 26px; background: #111; box-shadow: 10px 12px 0 #111; }
   .phone { position: absolute; width: 300px; border: 6px solid #111; border-radius: 38px; box-shadow: 8px 10px 0 #111; }
   .layer { position: absolute; }
@@ -136,10 +136,10 @@ async function draw(body, { width, height, scale = 1, style = 'class="green"', c
 }
 
 const preview = await draw(
-  `<img class="screen" style="width:860px;left:570px;top:62px;transform:perspective(1500px) rotateY(-16deg) rotateX(5deg) rotate(3deg)" src="${board}">
-   <h1 style="position:absolute;left:56px;top:212px;font-size:122px">Jogo da<br>Memória</h1>
-   <span class="tag" style="position:absolute;left:58px;top:478px">Ache os pares</span>
-   ${card(FOX, 60, 48, -8, 128)}${card(FOX, 172, 40, 7, 128)}${card(LION, 1010, 440, 9, 165)}`,
+  `<div class="band" style="top:140px;height:350px"></div>
+   <img class="screen" style="width:860px;left:570px;top:62px;transform:perspective(1500px) rotateY(-16deg) rotateX(5deg) rotate(3deg)" src="${board}">
+   <h1 style="position:absolute;left:56px;top:222px;font-size:122px">Jogo da<br>Memória</h1>
+   ${card(FOX, 60, 68, -8, 128)}${card(FOX, 172, 60, 7, 128)}${card(LION, 1010, 440, 9, 165)}`,
   { width: 1200, height: 630 },
 );
 write('public/link-preview.png', await preview.png({ palette: true, quality: 90 }).toBuffer());
