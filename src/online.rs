@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use yew::prelude::*;
 
-use crate::theme::Theme;
+use crate::{text::Text, theme::Theme};
 
 // Made by `make js`
 #[wasm_bindgen(module = "/.js/multiplayer.js")]
@@ -123,6 +123,30 @@ impl Info {
     pub fn is_creator(&self) -> bool {
         self.creator.as_ref() == Some(&self.you)
     }
+
+    /// Plays on this device.
+    pub fn is_here(&self, person: &PersonView) -> bool {
+        person.device() == self.you
+    }
+
+    /// "Você", unless this device has several players to tell apart.
+    pub fn name(&self, t: &Text, view: &View, person: &PersonView) -> String {
+        let alone = view.people.iter().filter(|p| self.is_here(p)).count() == 1;
+        if alone && self.is_here(person) {
+            t.you.to_string()
+        } else {
+            person.name.clone()
+        }
+    }
+
+    /// In a race, whoever shares a device is one team: "Ana e Léo".
+    pub fn team(&self, t: &Text, view: &View, person: &PersonView) -> String {
+        let team = view.people.iter().filter(|p| p.device() == person.id);
+        match team.map(|p| p.name.as_str()).collect::<Vec<_>>()[..] {
+            [_] | [] => self.name(t, view, person),
+            ref names => t.names(names),
+        }
+    }
 }
 
 /// `info` and `view` are the last ones while the signal is lost.
@@ -182,7 +206,7 @@ impl Room {
     /// The creator always is.
     pub fn is_ready(&self, person: &PersonView) -> bool {
         let creator = self.info.as_ref().and_then(|info| info.creator.as_ref());
-        person.ready || creator == Some(&person.id)
+        person.ready || creator.is_some_and(|id| id == person.device())
     }
 
     pub fn flip(&self, card: usize) {
@@ -202,6 +226,16 @@ impl Room {
     /// Creator only.
     pub fn remove(&self, id: &str) {
         self.with(|connection| connection.remove(id));
+    }
+
+    /// In the lobby: someone else plays on this device.
+    pub fn add_local(&self, name: String) {
+        self.send(Action::AddLocal { name });
+    }
+
+    /// In the lobby: whoever added them, or the creator.
+    pub fn remove_local(&self, id: String) {
+        self.send(Action::RemoveLocal { id });
     }
 
     pub fn leave(&self) {

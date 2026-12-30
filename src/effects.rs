@@ -59,7 +59,10 @@ impl Snapshot {
             found: view.found.clone(),
             turn: turn.and_then(|id| view.people.iter().position(|person| person.id == *id)),
             // In a race the board is this player's own.
-            mine: turn.is_none_or(|id| id == you),
+            mine: turn.is_none_or(|id| {
+                let person = view.people.iter().find(|person| person.id == *id);
+                person.is_some_and(|person| person.device() == you)
+            }),
         })
     }
 

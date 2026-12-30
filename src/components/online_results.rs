@@ -40,10 +40,10 @@ pub fn online_results(props: &Props) -> Html {
     let race = played.mode == Mode::Time;
 
     let name = |person: &PersonView| {
-        if person.id == info.you {
-            t.you.to_string()
+        if race {
+            info.team(t, view, person)
         } else {
-            person.name.clone()
+            info.name(t, view, person)
         }
     };
     let mut winners: Vec<_> = view
@@ -51,11 +51,20 @@ pub fn online_results(props: &Props) -> Html {
         .iter()
         .filter(|person| view.winners.contains(&person.id))
         .collect();
-    winners.sort_by_key(|person| person.id != info.you); // "Você e Bia"
+    winners.sort_by_key(|person| !info.is_here(person)); // "Você e Bia"
     let winners: Vec<_> = winners.into_iter().map(name).collect();
     let draw = winners.len() > 1;
     let heading = match winners.as_slice() {
         [] => t.game_over.to_string(),
+        [names]
+            if race
+                && view
+                    .people
+                    .iter()
+                    .any(|p| p.with.as_ref() == view.winners.first()) =>
+        {
+            (t.team_won)(names)
+        }
         [name] => (t.won)(name),
         _ => t.draw.to_string(),
     };
@@ -65,7 +74,9 @@ pub fn online_results(props: &Props) -> Html {
         .iter()
         .find(|p| Some(&p.id) == info.creator.as_ref());
     let creator = creator.map_or(t.the_host, |person| person.name.as_str());
-    let here = view.people.iter().filter(|person| !person.away).count();
+    // Devices: one alone can't have a rematch.
+    let here = view.people.iter().filter(|p| !p.away && p.with.is_none());
+    let here = here.count();
     let subtitle = if here < 2 {
         t.nobody_here.to_string()
     } else if race {
@@ -147,8 +158,9 @@ fn outcome(room: &Room) -> Outcome {
         return Outcome::Draw;
     };
     let played = view.people.iter().any(|p| p.id == info.you && p.playing);
+    let here = |id: &String| view.people.iter().any(|p| p.id == *id && info.is_here(p));
     match view.winners.as_slice() {
-        [winner] if !played || *winner == info.you => Outcome::Win,
+        [winner] if !played || here(winner) => Outcome::Win,
         winners if winners.len() > 1 => Outcome::Draw,
         _ => Outcome::Loss,
     }
@@ -163,7 +175,11 @@ fn ranking(t: &Text, room: &Room, info: &Info, view: &View, race: bool) -> Html 
             person.pairs_found,
         )
     };
-    let mut people: Vec<_> = view.people.iter().enumerate().collect();
+    let people = view.people.iter().enumerate();
+    // Of a team, one line.
+    let mut people: Vec<_> = people
+        .filter(|(_, person)| !race || person.with.is_none())
+        .collect();
     people.sort_by_key(|(_, person)| std::cmp::Reverse(rank(person)));
 
     html! {
@@ -196,7 +212,7 @@ fn ranking(t: &Text, room: &Room, info: &Info, view: &View, race: bool) -> Html 
                         </span>
                         {avatar(&person.name, *i)}
                         <span class="player-name">
-                            {if person.id == info.you { t.you } else { &person.name }}
+                            {if race { info.team(t, view, person) } else { info.name(t, view, person) }}
                         </span>
                         <span class="player-state">
                             if state == t.accepted {

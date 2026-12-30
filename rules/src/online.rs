@@ -10,13 +10,14 @@ use std::collections::BTreeMap;
 
 /// Raise it when a page and a server from before and after a change can't play together.
 /// Rooms open at that moment end.
-pub const VERSION: u32 = 3;
-/// Places in a room, those watching included.
+pub const VERSION: u32 = 4;
+/// People in a room, those watching included. A device may bring several.
 pub const MAX_PLAYERS: usize = 4;
 /// So that everyone's race starts together, whatever their connection.
 const COUNTDOWN_MS: i64 = 3000;
 const PAIRS: std::ops::RangeInclusive<usize> = 2..=50;
 const THEME_ID_MAX: usize = 40;
+const NAME_MAX: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,9 +34,19 @@ pub struct Person {
     pub away: bool,
     pub playing: bool, // false: watching this match
     pub ready: bool,
+    /// Whose device they play on. `None`: their own.
+    pub with: Option<String>,
 }
 
-/// Points: one board, in turns. Time: a board each, all from the same deck.
+impl Person {
+    /// The id of the seat they play from.
+    fn device(&self) -> &str {
+        self.with.as_deref().unwrap_or(&self.id)
+    }
+}
+
+/// Points: one board, in turns. Time: a board for each device, all from the same deck,
+/// and those who share a device are a team, under the id of its seat.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "camelCase")]
 pub enum Play {
@@ -95,6 +106,14 @@ pub enum Action {
     },
     /// The creator, after a match: to the lobby.
     Again,
+    /// Anyone, in the lobby: someone else plays on this device.
+    AddLocal {
+        name: String,
+    },
+    /// In the lobby: whoever added them, or the creator.
+    RemoveLocal {
+        id: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -138,6 +157,16 @@ pub struct PersonView {
     pub pairs_found: usize,
     /// Time mode: the winner's time. The race ends there, so nobody else has one.
     pub finished_ms: Option<i64>,
+    /// Whose device they play on. `None`: their own.
+    /// In a race they are in that person's team, and not `playing` themselves.
+    pub with: Option<String>,
+}
+
+impl PersonView {
+    /// The id of the seat they play from.
+    pub fn device(&self) -> &str {
+        self.with.as_deref().unwrap_or(&self.id)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -182,8 +211,19 @@ impl State {
         self.phase == Phase::Lobby
     }
 
+    /// For the room, which only knows who has a seat.
     pub fn players(&self) -> Vec<&Person> {
-        self.people.iter().filter(|person| person.playing).collect()
+        let seated = self.people.iter().filter(|person| person.with.is_none());
+        seated.filter(|person| person.playing).collect()
+    }
+
+    /// The seat whoever has the turn plays from.
+    fn turn_device(&self) -> Option<&str> {
+        let Some(Play::Points { turn, .. }) = &self.play else {
+            return None;
+        };
+        let person = self.people.iter().find(|p| Some(&p.id) == turn.as_ref())?;
+        Some(person.device())
     }
 
     pub fn act(&self, action: Action, from: &Seat, now: i64, seed: Seed) -> Outcome {
@@ -203,7 +243,9 @@ impl State {
                 let Some(setup) = &self.setup else {
                     return Outcome::Ignored;
                 };
-                if self.people.iter().filter(|person| !person.away).count() < 2 {
+                // On one device alone there is the local game
+                let devices = self.people.iter().filter(|person| person.with.is_none());
+                if devices.filter(|person| !person.away).count() < 2 {
                     return Outcome::Refused("too-few-players");
                 }
                 next.start(setup.clone(), now, seed);
@@ -219,14 +261,16 @@ impl State {
                 }
             }
             Action::Ready { ready } => {
-                let person = next.people.iter_mut().find(|person| person.id == from.id);
-                let Some(person) = person.filter(|person| person.ready != ready) else {
-                    return Outcome::Ignored;
-                };
-                if self.phase == Phase::Playing {
+                let mut changed = false;
+                for person in &mut next.people {
+                    if person.device() == from.id && person.ready != ready {
+                        person.ready = ready;
+                        changed = true;
+                    }
+                }
+                if self.phase == Phase::Playing || !changed {
                     return Outcome::Ignored;
                 }
-                person.ready = ready;
             }
             Action::Again => {
                 if !from.is_creator || self.phase != Phase::Over {
@@ -234,16 +278,54 @@ impl State {
                 }
                 next.to_lobby();
             }
+            Action::AddLocal { name } => {
+                let name = name.trim();
+                let valid = (1..=NAME_MAX).contains(&name.chars().count());
+                let host = self.people.iter().find(|person| person.id == from.id);
+                let Some(host) = host.filter(|_| valid && self.in_lobby()) else {
+                    return Outcome::Ignored;
+                };
+                if let Some(refused) = self.no_place_for(name) {
+                    return refused;
+                }
+                let free = |id: &String| self.people.iter().all(|person| person.id != *id);
+                let id = (1..).map(|n| format!("{}.{n}", from.id)).find(free);
+                next.people.push(Person {
+                    id: id.expect("few people"),
+                    name: name.to_string(),
+                    with: Some(from.id.clone()),
+                    ..host.clone()
+                });
+            }
+            Action::RemoveLocal { id } => {
+                let may = |person: &Person| {
+                    person.id == id
+                        && person.with.is_some()
+                        && (from.is_creator || person.device() == from.id)
+                };
+                if !self.in_lobby() || !self.people.iter().any(may) {
+                    return Outcome::Ignored;
+                }
+                next.people.retain(|person| person.id != id);
+            }
         }
         Outcome::Next(next)
+    }
+
+    fn no_place_for(&self, name: &str) -> Option<Outcome> {
+        if self.people.len() >= MAX_PLAYERS {
+            return Some(Outcome::Refused("full"));
+        }
+        let taken = self.people.iter().any(|person| person.name == name);
+        taken.then_some(Outcome::Refused("name-taken"))
     }
 
     pub fn seat(&self, event: SeatEvent) -> Outcome {
         let mut next = self.clone();
         match event {
             SeatEvent::Joined { id, name } => {
-                if self.people.iter().any(|person| person.name == name) {
-                    return Outcome::Refused("name-taken");
+                if let Some(refused) = self.no_place_for(&name) {
+                    return refused;
                 }
                 let playing = self.in_lobby();
                 next.people.push(Person {
@@ -252,29 +334,31 @@ impl State {
                     away: false,
                     playing,
                     ready: false,
+                    with: None,
                 });
             }
             SeatEvent::Away { id } => next.set_away(&id, true),
             SeatEvent::Back { id } => next.set_away(&id, false),
             SeatEvent::Left { id } | SeatEvent::Removed { id } => {
                 next.set_away(&id, true); // passes their turn on
-                next.people.retain(|person| person.id != id);
+                let left = |person: &Person| person.device() == id;
                 match &mut next.play {
                     Some(Play::Points { points, .. }) => {
-                        points.remove(&id);
+                        for person in next.people.iter().filter(|person| left(person)) {
+                            points.remove(&person.id);
+                        }
                     }
                     Some(Play::Time { boards, .. }) => {
                         boards.remove(&id);
                     }
                     None => {}
                 }
+                next.people.retain(|person| !left(person));
             }
         }
-        let player_here = next
-            .people
-            .iter()
-            .any(|person| person.playing && !person.away);
-        if !player_here && next.people.iter().any(|person| !person.playing) {
+        let player_here = next.players().iter().any(|person| !person.away);
+        let watching = |person: &Person| person.with.is_none() && !person.playing;
+        if !player_here && next.people.iter().any(watching) {
             next.to_lobby(); // those watching would wait for nobody
         }
         Outcome::Next(next)
@@ -329,6 +413,7 @@ impl State {
                 away,
                 playing,
                 ready,
+                with,
             } = person.clone();
             PersonView {
                 id,
@@ -339,6 +424,7 @@ impl State {
                 points,
                 pairs_found,
                 finished_ms,
+                with,
             }
         });
         View {
@@ -385,7 +471,8 @@ impl State {
         for person in &mut self.people {
             // Only a player can be away: the room says `Back` to nobody else.
             // Who is not here watches, and the room frees their place in a minute
-            person.playing = !person.away;
+            let in_a_team = setup.mode == Mode::Time && person.with.is_some();
+            person.playing = !person.away && !in_a_team;
             person.away = false;
             person.ready = false;
         }
@@ -393,8 +480,9 @@ impl State {
         self.deck = deck(setup.pairs, seed);
         let board = Board::new(self.deck.len());
         let ids: Vec<String> = self
-            .players()
+            .people
             .iter()
+            .filter(|person| person.playing)
             .map(|person| person.id.clone())
             .collect();
         self.play = Some(match setup.mode {
@@ -416,7 +504,7 @@ impl State {
     /// Not whether a race began.
     fn can_spy(&self, id: &str) -> bool {
         let may = match &self.play {
-            Some(Play::Points { turn, .. }) => turn.as_deref() == Some(id),
+            Some(Play::Points { .. }) => self.turn_device() == Some(id),
             Some(Play::Time { boards, .. }) => boards.contains_key(id),
             None => false,
         };
@@ -441,6 +529,7 @@ impl State {
 
     /// False when nothing happened.
     fn flip(&mut self, card: usize, by: &str, now: i64) -> bool {
+        let has_turn = self.turn_device() == Some(by);
         match &mut self.play {
             None => false,
             Some(Play::Points {
@@ -449,18 +538,18 @@ impl State {
                 points,
                 found_by,
             }) => {
-                if turn.as_deref() != Some(by) {
+                let Some(player) = turn.clone().filter(|_| has_turn) else {
                     return false;
-                }
+                };
                 match board.flip(&self.deck, card, now) {
                     None => return false,
                     Some(Flip::First) => {}
                     // As offline: whoever finds a pair goes again
                     Some(Flip::Hit(pair)) => {
                         for card in pair {
-                            found_by[card] = Some(by.to_string());
+                            found_by[card] = Some(player.clone());
                         }
-                        *points.entry(by.to_string()).or_default() += 1;
+                        *points.entry(player).or_default() += 1;
                         if board.is_done() {
                             self.phase = Phase::Over;
                         }
@@ -512,19 +601,17 @@ impl State {
             .map(|person| person.id.clone());
     }
 
+    /// Everyone on that device.
     fn set_away(&mut self, id: &str, away: bool) {
+        let had_turn = self.turn_device() == Some(id);
         for person in &mut self.people {
-            if person.id == id {
+            if person.device() == id {
                 person.away = away;
                 person.ready = false;
             }
         }
         if let Some(Play::Points { board, turn, .. }) = &mut self.play {
-            let stuck = if away {
-                turn.as_deref() == Some(id)
-            } else {
-                turn.is_none()
-            };
+            let stuck = if away { had_turn } else { turn.is_none() };
             if stuck {
                 if !board.is_flashing() {
                     board.hide(); // the next player starts with two cards
@@ -898,5 +985,111 @@ mod tests {
     #[test]
     fn a_card_that_does_not_exist_is_ignored() {
         assert_eq!(flip(&started(Mode::Points), "1", 999, 0), Outcome::Ignored);
+    }
+
+    fn add(state: &State, by: &str, name: &str) -> Outcome {
+        let name = name.into();
+        state.act(Action::AddLocal { name }, &seat(by), 0, SEED)
+    }
+    /// "1" and "1.1" on one device, "2" on another.
+    fn started_with_local(mode: Mode) -> State {
+        let state = joined(&joined(&State::new(), "1"), "2");
+        let state = next(add(&state, "1", " Leo "));
+        let state = next(choose(&state, "1", mode, 3));
+        next(state.act(Action::Start, &seat("1"), 0, SEED))
+    }
+
+    #[test]
+    fn points_two_on_one_device_have_a_turn_and_a_score_each() {
+        let mut state = started_with_local(Mode::Points);
+        let p = pairs(&state);
+        let turn = |state: &State| state.view(&seat("1")).turn.unwrap();
+        // Each one misses, and the turn goes around the two devices
+        for (device, player) in [("1", "1"), ("2", "2"), ("1", "1.1"), ("1", "1")] {
+            assert_eq!(turn(&state), player);
+            let other = if device == "1" { "2" } else { "1" };
+            assert_eq!(flip(&state, other, p[0].0, 0), Outcome::Ignored);
+            state = next(flip(&state, device, p[0].0, 0));
+            state = next(flip(&state, device, p[1].0, 0)).wake(MISS_MS);
+        }
+        state = next(flip(&state, "2", p[0].0, 0));
+        state = next(flip(&state, "2", p[1].0, 0)).wake(MISS_MS);
+        let over = solve(state, "1", 0);
+        let view = over.view(&seat("2"));
+        assert_eq!(view.winners, ["1.1"]);
+        assert_eq!(view.people[2].points, 3);
+        assert_eq!(view.found_by, vec![Some("1.1".to_string()); 6]);
+    }
+
+    #[test]
+    fn those_on_one_device_come_and_go_together() {
+        let state = started_with_local(Mode::Points);
+        let away = next(state.seat(SeatEvent::Away { id: "1".into() }));
+        let gone = |state: &State| state.people.iter().map(|p| p.away).collect::<Vec<_>>();
+        assert_eq!(gone(&away), [true, false, true]);
+        assert_eq!(away.view(&seat("1")).turn.as_deref(), Some("2"));
+        let p = pairs(&away);
+        let missed = next(flip(&next(flip(&away, "2", p[0].0, 0)), "2", p[1].0, 0));
+        assert_eq!(missed.view(&seat("1")).turn.as_deref(), Some("2"));
+        let back = next(missed.seat(SeatEvent::Back { id: "1".into() }));
+        assert_eq!(gone(&back), [false; 3]);
+
+        let left = next(back.seat(SeatEvent::Left { id: "1".into() }));
+        assert_eq!(left.people.len(), 1);
+        assert_eq!(solve(left.wake(MISS_MS), "2", 0).winners(), ["2"]);
+        assert_eq!(state.players().len(), 2, "the room only knows its seats");
+    }
+
+    #[test]
+    fn time_those_on_one_device_are_a_team() {
+        let state = started_with_local(Mode::Time);
+        let playing = |state: &State| state.people.iter().map(|p| p.playing).collect::<Vec<_>>();
+        assert_eq!(playing(&state), [true, true, false]);
+        // Without signal, the others in their team are not taken for people waiting to play
+        let mut alone = next(state.seat(SeatEvent::Away { id: "1".into() }));
+        alone = next(alone.seat(SeatEvent::Away { id: "2".into() }));
+        assert_eq!(alone.phase, Phase::Playing);
+
+        let over = solve(state, "1", COUNTDOWN_MS);
+        assert_eq!(over.winners(), ["1"]);
+        let again = next(choose(&over, "1", Mode::Points, 3));
+        let again = next(again.act(Action::Start, &seat("1"), 0, SEED));
+        assert_eq!(playing(&again), [true; 3]);
+    }
+
+    #[test]
+    fn adding_and_removing_someone_on_this_device() {
+        let one = joined(&State::new(), "1");
+        let with = next(add(&one, "1", "Leo"));
+        let with = next(choose(&with, "1", Mode::Points, 3));
+        let start = |state: &State| state.act(Action::Start, &seat("1"), 0, SEED);
+        assert_eq!(start(&with), Outcome::Refused("too-few-players")); // one device
+        assert_eq!(add(&with, "1", "Leo"), Outcome::Refused("name-taken"));
+        for name in ["", "  ", "1234567890123"] {
+            assert_eq!(add(&with, "1", name), Outcome::Ignored);
+        }
+
+        let three = joined(&with, "2");
+        let ready = three.act(Action::Ready { ready: true }, &seat("2"), 0, SEED);
+        let full = next(add(&next(ready), "2", "Eva"));
+        assert!(full.people[3].ready, "as whose device it is");
+        assert_eq!(add(&full, "1", "Rui"), Outcome::Refused("full"));
+        let fifth = SeatEvent::Joined {
+            id: "3".into(),
+            name: "Rui".into(),
+        };
+        assert_eq!(full.seat(fifth), Outcome::Refused("full"));
+
+        let remove = |id: &str, by: &str| {
+            let id = id.into();
+            full.act(Action::RemoveLocal { id }, &seat(by), 0, SEED)
+        };
+        assert_eq!(remove("1.1", "2"), Outcome::Ignored); // not theirs
+        assert_eq!(remove("2", "1"), Outcome::Ignored); // has a seat
+        assert_eq!(next(remove("2.1", "2")).people.len(), 3);
+        assert_eq!(next(remove("2.1", "1")).people.len(), 3); // the creator
+
+        let playing = next(start(&full));
+        assert_eq!(add(&playing, "1", "Rui"), Outcome::Ignored);
     }
 }

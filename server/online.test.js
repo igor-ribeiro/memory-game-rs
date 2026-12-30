@@ -16,7 +16,7 @@ after(() => harness.close());
 
 const entered = [];
 function enter(code, name) {
-  const player = connect({ server, code, name, gameVersion: 3 });
+  const player = connect({ server, code, name, gameVersion: 4 });
   entered.push(player);
   return player;
 }
@@ -258,6 +258,42 @@ test("spying: everyone sees it, once in a match, before the first card", async (
   eva.send({ type: "spy" });
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.ok(!can(leo) && !can(eva) && up(eva) === 0, "the first card came before");
+});
+
+test("two on one device and one on another, to the end", async () => {
+  const { code } = await newRoom(server);
+  const both = [enter(code, "Ana"), enter(code, "Bia")];
+  await until(() => both.every((p) => p.state().room?.seats.length === 2), "both in");
+  const ana = both.find((p) => p.state().room.creator === p.state().room.you);
+  const bia = both.find((p) => p !== ana);
+  ana.send({ type: "addLocal", name: "Leo" });
+  await until(() => both.every((p) => p.state().view.people.length === 3), "three");
+  ana.send({ type: "setup", mode: "points", theme: "animals", pairs: 6 });
+  ana.send({ type: "start" });
+  await until(() => bia.state().view.phase === "playing", "started");
+
+  const known = new Map();
+  const turns = new Set();
+  while (ana.state().view.phase === "playing") {
+    await until(() => ana.state().view.cards.every((v, i) => v === null || ana.state().view.found[i]), "hidden");
+    const { people, turn, found } = ana.state().view;
+    turns.add(people.find(({ id }) => id === turn).name);
+    const device = turn === bia.state().room.you ? bia : ana;
+    const open = found.flatMap((done, card) => (done ? [] : [card]));
+    const first = open.find((card) => !known.has(card)) ?? open[0];
+    known.set(first, await flip(device, first));
+    const twin = open.find((card) => card !== first && known.get(card) === known.get(first));
+    const second = twin ?? open.find((card) => card !== first && !known.has(card)) ?? open.find((card) => card !== first);
+    device.send({ type: "flip", card: second });
+    await until(() => {
+      const now = ana.state().view;
+      now.cards.forEach((value, card) => value !== null && known.set(card, value));
+      return now.turn !== turn || now.found[second];
+    }, "judged");
+  }
+  await until(() => bia.state().view.phase === "over", "over for both");
+  assert.deepEqual([...turns].sort(), ["Ana", "Bia", "Leo"]);
+  assert.equal(bia.state().view.people.reduce((sum, person) => sum + person.points, 0), 6);
 });
 
 test("four places", async () => {

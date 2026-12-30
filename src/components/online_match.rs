@@ -80,7 +80,12 @@ pub fn online_match(props: &Props) -> Html {
     let race = played.mode == Mode::Time;
     let spying = found == 0 && !view.cards.is_empty() && !view.cards.contains(&None);
     let watching = !view.people.iter().any(|p| p.id == info.you && p.playing);
-    let your_turn = view.turn.as_ref() == Some(&info.you);
+    let turn = view
+        .people
+        .iter()
+        .find(|p| Some(&p.id) == view.turn.as_ref());
+    let your_turn = turn.is_some_and(|person| info.is_here(person));
+    let shared = view.people.iter().filter(|p| info.is_here(p)).count() > 1;
     // On this device's clock.
     let starts_at = view.starts_at.map(|at| at - props.room.clock_offset as i64);
     let finished_ms = view.people.iter().find_map(|person| person.finished_ms);
@@ -88,12 +93,8 @@ pub fn online_match(props: &Props) -> Html {
     let title = match (starts_at, finished_ms) {
         (Some(_), Some(ms)) => html! { {clock(ms / 1000)} },
         (Some(started_at), None) => html! { <Clock {started_at} /> },
-        (None, _) if your_turn => html! { {t.your_turn} },
+        (None, _) if your_turn && !shared => html! { {t.your_turn} },
         (None, _) => {
-            let turn = view
-                .people
-                .iter()
-                .find(|p| Some(&p.id) == view.turn.as_ref());
             html! { {turn.map_or(t.over.to_string(), |person| (t.turn_of)(&person.name))} }
         }
     };
@@ -133,7 +134,9 @@ pub fn online_match(props: &Props) -> Html {
                     data-here={here.to_string()}
                 >
                     {avatar(&person.name, i)}
-                    <span class="player-name">{if you { t.you } else { &person.name }}</span>
+                    <span class="player-name">
+                        {if race { info.team(t, view, person) } else { info.name(t, view, person) }}
+                    </span>
                     <span class="player-state">{state}</span>
                     <span class="player-value" data-score={active.then_some("")}>{person.pairs_found}</span>
                     if race {

@@ -8,6 +8,7 @@ use yew::prelude::*;
 use crate::{
     components::{
         language_switch::LanguageSwitch,
+        local_dialog::LocalDialog,
         online_enter::code_boxes,
         online_match::OnlineMatch,
         theme_picker::ThemePicker,
@@ -27,7 +28,7 @@ pub fn theme_of(setup: &Setup) -> Option<&'static Theme> {
 }
 
 pub fn is_connected(info: &Info, person: &PersonView) -> bool {
-    let seat = info.seats.iter().find(|seat| seat.id == person.id);
+    let seat = info.seats.iter().find(|seat| seat.id == person.device());
     !person.away && seat.is_some_and(|seat| seat.connected)
 }
 
@@ -169,6 +170,7 @@ fn room_lobby(props: &LobbyProps) -> Html {
     let t = use_text();
     let room = &props.room;
     let picking = use_state(|| false);
+    let adding = use_state(|| false);
     // If the link was copied, once asked.
     let invite = use_state(|| None);
 
@@ -185,6 +187,7 @@ fn room_lobby(props: &LobbyProps) -> Html {
     let is_here = |person: &PersonView| room.is_ready(person) && is_connected(info, person);
     // Whoever left during the last match holds nobody up. The server frees the place soon.
     let staying: Vec<_> = view.people.iter().filter(|person| !person.away).collect();
+    let alone = staying.iter().filter(|p| p.with.is_none()).count() < 2;
     let missing: Vec<_> = staying
         .iter()
         .filter(|person| !is_here(person))
@@ -194,8 +197,14 @@ fn room_lobby(props: &LobbyProps) -> Html {
 
     let people = view.people.iter().enumerate().map(|(i, person)| {
         let you = person.id == info.you;
+        let yours = info.is_here(person) && !you;
+        let host = view
+            .people
+            .iter()
+            .find(|p| Some(&p.id) == person.with.as_ref());
         let state = match (is_connected(info, person), room.is_ready(person)) {
             _ if person.away => t.left,
+            (true, _) if yours => t.on_this_device,
             (false, _) if you => t.you_reconnecting,
             (false, _) => t.reconnecting,
             (true, true) if you => t.you_ready,
@@ -204,8 +213,18 @@ fn room_lobby(props: &LobbyProps) -> Html {
             (true, false) => t.not_ready,
         };
         let remove = {
-            let (room, id) = (room.clone(), person.id.clone());
-            move |_| room.remove(&id)
+            let (room, id, local) = (room.clone(), person.id.clone(), person.with.is_some());
+            move |_| {
+                if local {
+                    room.remove_local(id.clone())
+                } else {
+                    room.remove(&id)
+                }
+            }
+        };
+        let state = match host.filter(|_| !yours && is_connected(info, person)) {
+            Some(host) => (t.with_player)(&host.name),
+            None => state.to_string(),
         };
 
         html! {
@@ -218,7 +237,7 @@ fn room_lobby(props: &LobbyProps) -> Html {
                     }
                     {state}
                 </span>
-                if creates && !you {
+                if yours || (creates && !you) {
                     <button
                         type="button"
                         class="btn btn-icon"
@@ -231,9 +250,25 @@ fn room_lobby(props: &LobbyProps) -> Html {
             </li>
         }
     });
-    let free = (view.people.len()..MAX_PLAYERS).map(|_| {
+    let places = view.people.len()..MAX_PLAYERS;
+    let free = places.clone().skip(1).map(|_| {
         html! { <li class="info seat" data-here="false"><span>{t.free_place}</span></li> }
     });
+    let add = (!places.is_empty()).then(|| {
+        let adding = adding.clone();
+        html! {
+            <li key="add" class="seat-add">
+                <button type="button" class="btn" onclick={move |_| adding.set(true)}>
+                    {icon(Icon::Plus)}{t.add_on_this_device}
+                </button>
+            </li>
+        }
+    });
+    let teams = view
+        .setup
+        .as_ref()
+        .is_some_and(|setup| setup.mode == Mode::Time)
+        && view.people.iter().any(|person| person.with.is_some());
 
     let copy = {
         let (invite, code) = (invite.clone(), props.code.clone());
@@ -257,13 +292,13 @@ fn room_lobby(props: &LobbyProps) -> Html {
     let main = {
         let room = room.clone();
         if creates {
-            let label = match (staying.len(), missing.is_empty()) {
-                (0 | 1, _) => t.waiting_anyone.to_string(),
+            let label = match (alone, missing.is_empty()) {
+                (true, _) => t.waiting_anyone.to_string(),
                 (_, false) if missing.len() > 2 => (t.waiting_people)(missing.len()),
                 (_, false) => (t.waiting_for)(&t.names(&missing)),
                 (_, true) => t.start.to_string(),
             };
-            let disabled = staying.len() < 2 || !missing.is_empty() || view.setup.is_none();
+            let disabled = alone || !missing.is_empty() || view.setup.is_none();
             html! {
                 <button type="button" class="btn btn-main" {disabled} onclick={move |_| room.start()}>
                     {label}
@@ -382,7 +417,10 @@ fn room_lobby(props: &LobbyProps) -> Html {
                             }
                         </span>
                     </div>
-                    <ul>{for people}{for free}</ul>
+                    <ul>{for people}{for add}{for free}</ul>
+                    if teams {
+                        <p role="status">{t.teams_hint}</p>
+                    }
                 </section>
             </div>
 
@@ -391,6 +429,22 @@ fn room_lobby(props: &LobbyProps) -> Html {
                 {main}
             </footer>
 
+            if *adding {
+                <LocalDialog
+                    taken={view.people.iter().map(|person| person.name.clone()).collect::<Vec<_>>()}
+                    on_add={
+                        let (room, adding) = (room.clone(), adding.clone());
+                        Callback::from(move |name| {
+                            room.add_local(name);
+                            adding.set(false);
+                        })
+                    }
+                    on_close={
+                        let adding = adding.clone();
+                        Callback::from(move |_| adding.set(false))
+                    }
+                />
+            }
             if let Some((setup, selected)) = picker {
                 <ThemePicker
                     {selected}
