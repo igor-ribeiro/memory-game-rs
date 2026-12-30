@@ -1230,6 +1230,28 @@ dialog {
   }
 }
 
+.new-version:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: calc(62px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 16px 0;
+  border-bottom: var(--line);
+  background: #fff;
+  font-size: 16px;
+
+  + main {
+    min-height: calc(100dvh - 62px - env(safe-area-inset-top));
+  }
+
+  .btn {
+    min-height: 44px;
+    padding-block: 4px;
+    font-size: 16px;
+  }
+}
+
 .room-code {
   border-right: 3px dashed var(--ink);
 }

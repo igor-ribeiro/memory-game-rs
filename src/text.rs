@@ -158,6 +158,9 @@ pub struct Text {
     pub up_next: &'static str,
     pub other_theme: &'static str,
 
+    pub new_version: &'static str,
+    pub update: &'static str,
+
     // Online: entering
     pub play_online: &'static str,
     pub your_name: &'static str,
@@ -386,6 +389,9 @@ static PT: Text = Text {
     up_next: "A seguir",
     other_theme: "Ou outro tema",
 
+    new_version: "Tem uma versão nova",
+    update: "Atualizar",
+
     play_online: "Jogar online",
     your_name: "Seu nome",
     join_room: "Entrar numa sala",
@@ -402,7 +408,7 @@ static PT: Text = Text {
         Problem::Full => "Essa sala já está cheia.",
         Problem::Removed => "O dono da sala tirou você.",
         Problem::Elsewhere => "Essa sala está aberta em outra aba.",
-        Problem::OldVersion => "O jogo foi atualizado. Recarregue a página para entrar.",
+        Problem::OldVersion => "O jogo foi atualizado. Atualize para entrar na sala.",
         Problem::TooManyTries => "Muitas tentativas. Espere um minuto e tente de novo.",
         Problem::NoSignal => "Sem conexão. Confira a internet e tente de novo.",
         Problem::NameTaken => "Já tem alguém com esse nome na sala. Use outro.",
@@ -411,7 +417,7 @@ static PT: Text = Text {
     },
 
     entering: "Entrando na sala…",
-    reload: "Recarregue a página",
+    reload: "Atualize o jogo",
     reload_hint: "Este tema é novo.",
     lost: "Conexão perdida",
     lost_title: "Sua conexão caiu",
@@ -604,6 +610,9 @@ static EN: Text = Text {
     up_next: "Up next",
     other_theme: "Or another theme",
 
+    new_version: "There's a new version",
+    update: "Update",
+
     play_online: "Play online",
     your_name: "Your name",
     join_room: "Join a room",
@@ -620,7 +629,7 @@ static EN: Text = Text {
         Problem::Full => "That room is full.",
         Problem::Removed => "The host removed you from the room.",
         Problem::Elsewhere => "That room is open in another tab.",
-        Problem::OldVersion => "The game was updated. Reload the page to join.",
+        Problem::OldVersion => "There's a newer game. Update to join the room.",
         Problem::TooManyTries => "Too many tries. Wait a minute and try again.",
         Problem::NoSignal => "No connection. Check your internet and try again.",
         Problem::NameTaken => "Someone in the room already has that name. Try another.",
@@ -629,7 +638,7 @@ static EN: Text = Text {
     },
 
     entering: "Joining the room…",
-    reload: "Reload the page",
+    reload: "Update the game",
     reload_hint: "This theme is new.",
     lost: "Connection lost",
     lost_title: "You lost connection",

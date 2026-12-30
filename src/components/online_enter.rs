@@ -5,6 +5,7 @@ use yew::prelude::*;
 use crate::{
     components::{
         language_switch::LanguageSwitch,
+        new_version::NewVersion,
         ui::{avatar, icon, Icon},
     },
     link::{read_code, CODE_LENGTH},
@@ -105,6 +106,11 @@ pub fn online_enter(props: &Props) -> Html {
     };
 
     html! {
+        <>
+            <NewVersion
+                known={props.problem == Some(Problem::OldVersion)}
+                code={props.code.clone()}
+            />
         <main class="online">
             <header class="online-header">
                 <button
@@ -173,6 +179,7 @@ pub fn online_enter(props: &Props) -> Html {
                 </section>
             </form>
         </main>
+        </>
     }
 }
 

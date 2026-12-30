@@ -5,6 +5,7 @@ use crate::{
     app::{Setup, Who},
     components::{
         language_switch::LanguageSwitch,
+        new_version::NewVersion,
         sound_button::SoundButton,
         ui::{faces, icon, Icon, ThemeButton},
     },
@@ -69,6 +70,8 @@ pub fn lobby(props: &Props) -> Html {
     };
 
     html! {
+        <>
+        <NewVersion />
         <main class="lobby">
             <header class="lobby-header">
                 <span class="logo" aria-hidden="true">{faces(&THEMES[0], 2)}</span>
@@ -119,5 +122,6 @@ pub fn lobby(props: &Props) -> Html {
                 {play("only-compact")}
             </section>
         </main>
+        </>
     }
 }

@@ -9,6 +9,7 @@ use crate::{
     components::{
         language_switch::LanguageSwitch,
         local_dialog::LocalDialog,
+        new_version::NewVersion,
         online_enter::code_boxes,
         online_match::OnlineMatch,
         theme_picker::ThemePicker,
@@ -102,7 +103,12 @@ pub fn online_room(props: &Props) -> Html {
         (Some(_), Some(view)) => {
             let played = view.played.as_ref().map(theme_of);
             match (view.phase, played) {
-                (_, Some(None)) => waiting(t, t.reload, t.reload_hint, &on_leave),
+                (_, Some(None)) => html! {
+                    <>
+                        <NewVersion known=true />
+                        {waiting(t, t.reload, t.reload_hint, &on_leave)}
+                    </>
+                },
                 (Phase::Lobby, _) | (_, None) => html! {
                     <RoomLobby room={room.clone()} code={props.code.clone()} on_leave={on_leave.clone()} />
                 },
@@ -375,6 +381,8 @@ fn room_lobby(props: &LobbyProps) -> Html {
         .filter(|_| *picking && creates);
 
     html! {
+        <>
+        <NewVersion />
         <main class="online room">
             <header class="online-header">
                 <button type="button" class="btn" aria-label={t.leave_room} onclick={props.on_leave.reform(|_| ())}>
@@ -462,5 +470,6 @@ fn room_lobby(props: &LobbyProps) -> Html {
                 />
             }
         </main>
+        </>
     }
 }

@@ -5,6 +5,7 @@ pub mod language_switch;
 pub mod lobby;
 pub mod local_dialog;
 pub mod names_dialog;
+pub mod new_version;
 pub mod online_enter;
 pub mod online_match;
 pub mod online_results;
